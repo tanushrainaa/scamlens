@@ -7,7 +7,6 @@
  */
 
 import type { UrlAnalysis } from '../../engine/types';
-import { formatWeight } from '../../theme';
 
 interface UrlTableProps {
   urls: readonly UrlAnalysis[];
@@ -64,14 +63,12 @@ export function UrlTable({ urls }: UrlTableProps): JSX.Element | null {
               </td>
               <td className="py-2 pr-3 font-mono text-xs text-slate-600 dark:text-slate-400">{url.host}</td>
               <td className="py-2 pr-3 tabular-nums text-slate-700 dark:text-slate-300">
-                {Math.round(url.score * 100)}%
+                {Math.round(url.score * 100)}/100
               </td>
               <td className="py-2">
                 <span
                   className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset ${
-                    url.trusted
-                      ? 'bg-emerald-100 text-emerald-800 ring-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 dark:ring-emerald-800'
-                      : url.suspicious
+                    url.suspicious
                         ? 'bg-red-100 text-red-800 ring-red-200 dark:bg-red-950 dark:text-red-300 dark:ring-red-800'
                         : 'bg-slate-100 text-slate-700 ring-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700'
                   }`}
@@ -109,7 +106,7 @@ export function UrlTable({ urls }: UrlTableProps): JSX.Element | null {
         </tbody>
       </table>
       <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
-        Score shown as a share of the maximum structural score ({formatWeight(1)}). Links are checked
+        The structural score is a heuristic index. Links are checked
         structurally only — ScamLens does not visit them and cannot verify a site&apos;s live reputation.
       </p>
     </div>

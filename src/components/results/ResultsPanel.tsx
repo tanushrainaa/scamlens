@@ -136,7 +136,7 @@ export function ResultsPanel({ result, panel, onSaved }: ResultsPanelProps): JSX
           title="Keep this analysis"
           description="Everything below stays on this device."
         >
-          <SaveButtons result={result} panel={panel} onSaved={onSaved} />
+          <SaveButtons result={result} onSaved={onSaved} />
         </ResultSection>
       </div>
     </div>

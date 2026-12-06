@@ -7,8 +7,10 @@
  * entries remain.
  */
 
-import type { AnalysisResult, Verdict } from '../engine/types';
-import { maskPersonalData } from './mask';
+import type { AnalysisResult } from '../engine/types';
+import { redactReport } from './report';
+import { sanitizeScan } from './reportSchema';
+export { sanitizeScan } from './reportSchema';
 
 export const STORAGE_KEY = 'scamlens:v1';
 export const CURRENT_VERSION = 1;
@@ -23,7 +25,7 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  autoSave: true,
+  autoSave: false,
   maskPersonalData: true,
   theme: 'light',
 };
@@ -40,6 +42,7 @@ export type StorageResult<T> = StorageSuccess<T> | StorageFailure;
 
 /** Kept when localStorage is unavailable, so history survives the session. */
 let memoryState: HistoryState = emptyState();
+let sessionOnly = false;
 
 /** True when localStorage can actually be used. */
 export function isStorageAvailable(): boolean {
@@ -57,50 +60,6 @@ export function emptyState(): HistoryState {
   return { version: CURRENT_VERSION, settings: { ...DEFAULT_SETTINGS }, scans: [] };
 }
 
-/** True when the value looks like a usable AnalysisResult. */
-function isAnalysisResult(value: unknown): value is AnalysisResult {
-  if (typeof value !== 'object' || value === null) return false;
-  const candidate = value as Record<string, unknown>;
-  if (typeof candidate.id !== 'string' || candidate.id.length === 0) return false;
-  if (typeof candidate.createdAt !== 'number') return false;
-  if (typeof candidate.inputText !== 'string') return false;
-  if (typeof candidate.score !== 'number') return false;
-  if (typeof candidate.verdict !== 'string') return false;
-  if (!Array.isArray(candidate.findings)) return false;
-  if (!Array.isArray(candidate.actions)) return false;
-  if (!Array.isArray(candidate.urls)) return false;
-  return true;
-}
-
-const VERDICTS: ReadonlySet<string> = new Set(['low', 'medium', 'high', 'critical']);
-
-/**
- * Validate a single stored scan.
- *
- * Returns a repaired copy when only cosmetic fields are wrong, and null when the
- * entry is unusable. A verdict outside the known set is normalised to "low".
- */
-export function sanitizeScan(value: unknown): AnalysisResult | null {
-  if (!isAnalysisResult(value)) return null;
-
-  const source = value as unknown as Record<string, unknown>;
-  const verdict = VERDICTS.has(String(source.verdict)) ? (source.verdict as Verdict) : 'low';
-
-  return {
-    ...(source as unknown as AnalysisResult),
-    verdict,
-    score: Math.max(0, Math.min(100, Math.round(source.score as number))),
-    findings: Array.isArray(source.findings) ? source.findings : [],
-    urls: Array.isArray(source.urls) ? source.urls : [],
-    actions: Array.isArray(source.actions) ? source.actions : [],
-    highlights: Array.isArray(source.highlights) ? source.highlights : [],
-    scoreTerms: Array.isArray(source.scoreTerms) ? source.scoreTerms : [],
-    combos: Array.isArray(source.combos) ? source.combos : [],
-    mitigations: Array.isArray(source.mitigations) ? source.mitigations : [],
-    tricks: Array.isArray(source.tricks) ? source.tricks : [],
-  };
-}
-
 function isSettings(value: unknown): value is Settings {
   if (typeof value !== 'object' || value === null) return false;
   const candidate = value as Record<string, unknown>;
@@ -111,95 +70,87 @@ function isSettings(value: unknown): value is Settings {
   );
 }
 
-/**
- * Migration stub.
- *
- * Future versions: add a `case CURRENT_VERSION - 1:` branch that converts the
- * older shape into the current one, then returns the upgraded state.
- */
+/** Recover valid records for display without modifying the original storage. */
 export function migrate(raw: unknown): HistoryState {
-  if (typeof raw !== 'object' || raw === null) return emptyState();
-  const candidate = raw as Record<string, unknown>;
-
-  if (candidate.version !== CURRENT_VERSION) {
-    // Unknown or future version: keep the scans if they are usable, reset settings.
-    return {
-      version: CURRENT_VERSION,
-      settings: { ...DEFAULT_SETTINGS },
-      scans: Array.isArray(candidate.scans)
-        ? candidate.scans.map(sanitizeScan).filter((s): s is AnalysisResult => s !== null)
-        : [],
-    };
+  if (!isHistoryEnvelope(raw)) return emptyState();
+  const state = emptyState();
+  if (isSettings(raw.settings)) state.settings.theme = raw.settings.theme;
+  for (const scan of raw.scans.slice(0, MAX_SCANS)) {
+    const clean = sanitizeScan(scan);
+    if (clean) state.scans.push(clean);
   }
-
-  const state: HistoryState = {
-    version: CURRENT_VERSION,
-    settings: isSettings(candidate.settings) ? candidate.settings : { ...DEFAULT_SETTINGS },
-    scans: [],
-  };
-
-  if (Array.isArray(candidate.scans)) {
-    for (const scan of candidate.scans) {
-      const clean = sanitizeScan(scan);
-      if (clean) state.scans.push(clean);
-    }
-  }
-
   return state;
 }
 
+function isHistoryEnvelope(raw: unknown): raw is { settings?: unknown; scans: unknown[]; version: 1 } {
+  return typeof raw === 'object' && raw !== null && 'version' in raw && raw.version === CURRENT_VERSION &&
+    'scans' in raw && Array.isArray(raw.scans);
+}
+
 /** Load history, recovering gracefully from corrupted JSON. */
-export function loadState(): StorageResult<HistoryState> & { recovered: boolean } {
-  let recovered = false;
-
-  if (!isStorageAvailable()) {
-    return { ok: true, value: memoryState, recovered };
-  }
-
-  let raw: string | null = null;
+export function loadState(): StorageResult<HistoryState> & { recovered: boolean; warning?: string } {
   try {
-    raw = window.localStorage.getItem(STORAGE_KEY);
-  } catch {
-    return { ok: true, value: memoryState, recovered };
-  }
-
-  if (raw === null) {
-    return { ok: true, value: emptyState(), recovered };
-  }
-
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return { ok: true, value: migrate(parsed), recovered };
-  } catch {
-    recovered = true;
-    try {
-      return { ok: true, value: migrate(memoryState), recovered };
-    } catch {
-      return { ok: true, value: emptyState(), recovered };
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (raw === null) {
+      if (!sessionOnly) memoryState = emptyState();
+      return { ok: true, value: memoryState, recovered: false };
     }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return { ok: true, value: memoryState, recovered: true };
+    }
+    if (!isHistoryEnvelope(parsed)) {
+      return { ok: false, reason: 'The stored history format is unsupported.', recovered: false };
+    }
+    const value = migrate(parsed);
+    const unique = new Map<string, AnalysisResult>();
+    for (const scan of value.scans) {
+      if (!unique.has(scan.id)) unique.set(scan.id, scan);
+    }
+    value.scans = [...unique.values()];
+    const recovered = value.scans.length !== parsed.scans.length;
+    if (!recovered) {
+      memoryState = value;
+      sessionOnly = false;
+      if (parsed.scans.some((scan) => typeof scan === 'object' && scan !== null && !('reportVersion' in scan))) {
+        try {
+          window.localStorage.setItem(STORAGE_KEY, JSON.stringify(value));
+        } catch {
+          return { ok: true, value, recovered: false, warning: 'Legacy history was masked for display. Browser storage prevented replacing the original records.' };
+        }
+      }
+    }
+    return { ok: true, value, recovered };
+  } catch {
+    return { ok: true, value: memoryState, recovered: false };
   }
 }
 
-/** Persist history. Returns a failure reason when storage is unavailable or full. */
+/** Serialize the redacted state and preserve unreadable history on disk. */
 export function saveState(state: HistoryState): StorageResult<void> {
-  memoryState = state;
-
-  if (!isStorageAvailable()) {
-    return {
-      ok: false,
-      reason: 'Storage is unavailable in this browser. History is kept for this session only.',
-    };
-  }
+  const clean = { ...state, scans: state.scans.map(redactReport) };
+  const loaded = loadState();
+  if (!loaded.ok) return loaded;
+  if (loaded.recovered) return { ok: false, reason: 'History contains unreadable records. Changes were not saved.' };
 
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(clean));
+    memoryState = clean;
+    sessionOnly = false;
     return { ok: true, value: undefined };
   } catch (error) {
-    const reason = error instanceof Error ? error.message : 'Storage write failed.';
-    return {
-      ok: false,
-      reason: `Could not save history (${reason}). History is kept for this session only.`,
-    };
+    const quotaExceeded = typeof error === 'object' && error !== null &&
+      (('name' in error && error.name === 'QuotaExceededError') ||
+       ('message' in error && error.message === 'QuotaExceededError'));
+    if (!quotaExceeded && !isStorageAvailable()) {
+      memoryState = clean;
+      sessionOnly = true;
+      return { ok: false, reason: 'Browser storage is unavailable. Changes are temporary.' };
+    }
+    const name = quotaExceeded ? 'QuotaExceededError' : 'storage write failed';
+    return { ok: false, reason: `Could not write history (${name}). Existing history was preserved.` };
   }
 }
 
@@ -209,11 +160,12 @@ export function saveState(state: HistoryState): StorageResult<void> {
  */
 export function resetMemoryState(): void {
   memoryState = emptyState();
+  sessionOnly = false;
 }
 
 /** Append a scan, dropping the oldest when the cap is exceeded. */
 export function addScan(state: HistoryState, scan: AnalysisResult): HistoryState {
-  const next: AnalysisResult[] = [scan, ...state.scans];
+  const next: AnalysisResult[] = [scan, ...state.scans.filter((entry) => entry.id !== scan.id)];
   if (next.length > MAX_SCANS) next.length = MAX_SCANS;
   return { ...state, scans: next };
 }
@@ -226,16 +178,9 @@ export function clearScans(state: HistoryState): HistoryState {
   return { ...state, scans: [] };
 }
 
-/** Build the stored copy of a scan, masking personal data when requested. */
-export function prepareScan(scan: AnalysisResult, settings: Settings): AnalysisResult {
-  if (!settings.maskPersonalData) return scan;
-  const maskedText = maskPersonalData(scan.inputText);
-  return maskedText === scan.inputText ? scan : { ...scan, inputText: maskedText };
-}
-
 /** Serialise history for download. */
 export function exportHistoryJson(state: HistoryState): string {
-  return JSON.stringify(state, null, 2);
+  return JSON.stringify({ ...state, scans: state.scans.map(redactReport) }, null, 2);
 }
 
 /**
@@ -251,10 +196,16 @@ export function importHistoryJson(text: string): StorageResult<HistoryState> {
     return { ok: false, reason: 'The file is not valid JSON.' };
   }
 
-  if (Array.isArray(parsed)) {
-    const scans = parsed.map(sanitizeScan).filter((s): s is AnalysisResult => s !== null);
-    return { ok: true, value: { version: CURRENT_VERSION, settings: { ...DEFAULT_SETTINGS }, scans } };
+  const candidate = Array.isArray(parsed)
+    ? { version: CURRENT_VERSION, settings: DEFAULT_SETTINGS, scans: parsed }
+    : parsed;
+  if (!isHistoryEnvelope(candidate) || candidate.scans.length > MAX_SCANS) {
+    return { ok: false, reason: 'Unsupported history format or too many records.' };
   }
-
-  return { ok: true, value: migrate(parsed) };
+  const validated = migrate(candidate);
+  if (validated.scans.length !== candidate.scans.length ||
+      new Set(validated.scans.map((scan) => scan.id)).size !== validated.scans.length) {
+    return { ok: false, reason: 'The file contains invalid or duplicate assessments.' };
+  }
+  return { ok: true, value: validated };
 }

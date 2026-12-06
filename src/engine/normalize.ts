@@ -11,7 +11,7 @@
  *
  *   map[i] === index in `original` that produced layer character i
  *
- * A match [s, e) in a layer becomes [map[s], map[e - 1] + 1) in the original.
+ * A match starts at map[s]. The end uses the original character width.
  *
  * Assumption: targeted per-character folding covers the practical homoglyph /
  * fullwidth / ligature / math-alphanumeric cases that actually appear in
@@ -40,6 +40,7 @@ export interface Obfuscation {
 export interface Layer {
   text: string;
   map: number[];
+  endMap?: number[];
 }
 
 export interface NormalizeResult {
@@ -314,7 +315,7 @@ export function layerToOriginal(layer: Layer, start: number, end: number): Match
   const safeEnd = Math.max(safeStart + 1, Math.min(end, layer.map.length));
   return {
     start: layer.map[safeStart] as number,
-    end: (layer.map[safeEnd - 1] as number) + 1,
+    end: layer.endMap?.[safeEnd - 1] ?? (layer.map[safeEnd - 1] as number) + 1,
     text: '',
   };
 }
@@ -334,8 +335,10 @@ export function normalize(raw: string): NormalizeResult {
   let sawFullwidth = false;
   let sawLigature = false;
 
-  for (let i = 0; i < original.length; i += 1) {
-    const ch = original[i];
+  let originalIndex = 0;
+  for (const ch of original) {
+    const i = originalIndex;
+    originalIndex += ch.length;
 
     if (isZeroWidth(ch)) {
       obfuscations.push({
@@ -348,7 +351,7 @@ export function normalize(raw: string): NormalizeResult {
       continue;
     }
 
-    const folded = foldChar(ch);
+    const folded = foldChar(ch).toLowerCase();
     if (FULLWIDTH_RE.test(ch)) sawFullwidth = true;
     if (LIGATURES[ch]) sawLigature = true;
     if (CYRILLIC[ch] || GREEK[ch] || SYMBOL_LETTERS[ch]) sawHomoglyph = true;
@@ -364,7 +367,7 @@ export function normalize(raw: string): NormalizeResult {
   const spaced = collapseSpacedLetters(chars, origIdx, original, obfuscations);
 
   // ---- Pass 3: build the three keyword layers ----------------------------
-  const lower = spaced.chars.map((c) => c.toLowerCase());
+  const lower = spaced.chars;
   const map = spaced.origIdx;
 
   // Leet substitution in both variants, but only when the digit sits next to a
@@ -373,7 +376,7 @@ export function normalize(raw: string): NormalizeResult {
   // "p4yp4l" is exactly what we want.
   const leetA = foldLeet(lower, LEET_A);
   const leetB = foldLeet(lower, LEET_B);
-  const mapAlt = map;
+  const endMap = map.map((index) => index + ((original.codePointAt(index) ?? 0) > 0xffff ? 2 : 1));
 
   const compressed = collapseRepeats(lower);
 
@@ -415,9 +418,13 @@ export function normalize(raw: string): NormalizeResult {
 
   return {
     original,
-    deobfuscated: { text: leetA.join(''), map },
-    deobfuscatedAlt: { text: leetB.join(''), map: mapAlt },
-    compressed: { text: compressed.text, map: compressed.map },
+    deobfuscated: { text: leetA.join(''), map, endMap },
+    deobfuscatedAlt: { text: leetB.join(''), map, endMap },
+    compressed: {
+      text: compressed.text,
+      map: compressed.map.map((index) => map[index]),
+      endMap: compressed.map.map((index) => endMap[index]),
+    },
     obfuscations,
   };
 }
@@ -504,7 +511,7 @@ function collapseRepeats(layer: string[]): { text: string; map: number[] } {
 
 /** Detect leet-style substitution of digits/symbols inside words. */
 function detectLeet(original: string, obfuscations: Obfuscation[]): void {
-  const re = new RegExp(`[A-Za-z][${LEET_CHARS}][A-Za-z]+|[A-Za-z]{2,}[${LEET_CHARS}](?![0-9])`, 'g');
+  const re = new RegExp(`[A-Za-z][${LEET_CHARS}][A-Za-z]+|(?<![A-Za-z])[A-Za-z]{2,}[${LEET_CHARS}](?![0-9])`, 'g');
   let m: RegExpExecArray | null = re.exec(original);
   let first = -1;
   let count = 0;

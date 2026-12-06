@@ -21,8 +21,8 @@ export function ShowTheMath({ terms, score, verdict }: ShowTheMathProps): JSX.El
   return (
     <div className="space-y-3">
       <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-400">
-        Each signal contributes independently and is combined with a <em>noisy-OR</em>, so several weak
-        signals add up without any single one dominating. The final score is capped at 100.
+        This heuristic risk index combines distinct rule weights and combination boosts using <em>noisy-OR</em>.
+        Context reductions scale the combined score before rounding to a 0–100 index.
       </p>
 
       <ol className="divide-y divide-slate-100 rounded-xl border border-slate-200 dark:divide-slate-800 dark:border-slate-700">

@@ -10,6 +10,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { analyze } from '../engine/analyze';
 import { MAX_INPUT_LENGTH } from '../engine/normalize';
+import { loadState } from '../storage/historyStore';
 import type { AnalysisResult } from '../engine/types';
 import { InputPanel } from '../components/analyze/InputPanel';
 import { ResultsPanel } from '../components/results/ResultsPanel';
@@ -25,39 +26,57 @@ export function AnalyzePage(): JSX.Element {
   const [notice, setNotice] = useState<string>('');
   const panelRef = useRef<HTMLDivElement>(null);
 
-  // A scan reopened from History arrives as router state.
+  const [partial, setPartial] = useState(false);
+  const [historical, setHistorical] = useState(false);
+
   useEffect(() => {
-    const reopened = (location.state as { text?: string } | null)?.text;
-    if (typeof reopened === 'string' && reopened.length > 0) {
-      const next = reopened.slice(0, MAX_INPUT_LENGTH);
-      setText(next);
-      setResult(analyze(next));
+    const scanId = (location.state as { scanId?: string } | null)?.scanId;
+    if (typeof scanId !== 'string') return;
+    const loaded = loadState();
+    const scan = loaded.ok ? loaded.value.scans.find((item) => item.id === scanId) : undefined;
+    if (scan) {
+      setText(scan.inputText);
+      setPartial(scan.inputTruncated ?? false);
+      setResult(scan);
+      setHistorical(true);
       setError('');
+    } else {
+      setResult(null);
+      setHistorical(false);
+      setError('The saved assessment is unavailable.');
     }
   }, [location.state]);
 
-  const runAnalysis = useCallback((candidate: string): void => {
+  const editInput = (candidate: string): void => {
+    setPartial(candidate.length > MAX_INPUT_LENGTH);
+    setText(candidate.slice(0, MAX_INPUT_LENGTH));
+    setResult(null);
+    setHistorical(false);
+    setNotice('');
+    setError('');
+  };
+
+  const runAnalysis = useCallback((candidate: string, truncated = false): void => {
     const trimmed = candidate.trim();
     if (trimmed.length === 0) {
       setResult(null);
       setError('');
       return;
     }
+    setHistorical(false);
+    setNotice('');
     try {
-      setResult(analyze(candidate.slice(0, MAX_INPUT_LENGTH)));
+      const assessment = analyze(candidate);
+      setResult({ ...assessment, inputTruncated: truncated || assessment.inputTruncated });
       setError('');
-    } catch (cause) {
+    } catch {
       setResult(null);
-      setError(
-        cause instanceof Error
-          ? `The analyser stopped unexpectedly: ${cause.message}`
-          : 'The analyser stopped unexpectedly.',
-      );
+      setError('The analyser stopped unexpectedly. Try again with a shorter message.');
     }
   }, []);
 
   const handleAnalyze = (): void => {
-    runAnalysis(text);
+    runAnalysis(text, partial);
     const target = document.getElementById('result-score');
     if (target) {
       target.scrollIntoView({
@@ -68,15 +87,12 @@ export function AnalyzePage(): JSX.Element {
   };
 
   const handleTrySample = (sampleText: string): void => {
-    setText(sampleText.slice(0, MAX_INPUT_LENGTH));
+    editInput(sampleText);
     runAnalysis(sampleText);
   };
 
   const handleClear = (): void => {
-    setText('');
-    setResult(null);
-    setError('');
-    setNotice('');
+    editInput('');
   };
 
   return (
@@ -84,7 +100,7 @@ export function AnalyzePage(): JSX.Element {
       <div className="grid gap-6 lg:grid-cols-2">
         <InputPanel
           value={text}
-          onChange={setText}
+          onChange={editInput}
           onAnalyze={handleAnalyze}
           onClear={handleClear}
           onTrySample={handleTrySample}
@@ -92,6 +108,8 @@ export function AnalyzePage(): JSX.Element {
         />
 
         <div>
+          {partial && <p role="status">Only the first 10,000 characters are retained and analysed.</p>}
+          {historical && <p role="status">Viewing a saved assessment. Analyze runs a new assessment.</p>}
           {notice ? (
             <p
               role="status"
@@ -102,6 +120,7 @@ export function AnalyzePage(): JSX.Element {
           ) : null}
           {result ? (
             <ResultsPanel
+              key={result.id}
               result={result}
               panel={panelRef}
               onSaved={(id) => setNotice(`Saved to history as ${id.slice(0, 12)}…`)}

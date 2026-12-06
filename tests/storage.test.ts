@@ -18,7 +18,6 @@ import {
   isStorageAvailable,
   loadState,
   migrate,
-  prepareScan,
   removeScan,
   saveState,
   sanitizeScan,
@@ -70,6 +69,7 @@ function withStorage(storage: unknown, fn: () => void): void {
     }
   }
 }
+import { redactReport } from '../src/storage/report';
 import { analyze } from '../src/engine/analyze';
 
 beforeEach(() => {
@@ -124,7 +124,7 @@ describe('PII masking', () => {
   });
 
   it('leaves a message without personal data untouched', () => {
-    const text = 'Your OTP is 482913. Do not share it.';
+    const text = 'A parcel will arrive tomorrow.';
     expect(maskPersonalData(text)).toBe(text);
     expect(hasPersonalData(text)).toBe(false);
   });
@@ -227,13 +227,11 @@ describe('history store', () => {
     expect(broken.ok).toBe(false);
   });
 
-  it('masks personal data before storing when the toggle is on', () => {
+  it('redacts the saved copy without changing the working analysis', () => {
     const scan = analyze('Call me on 9876543210', { now: 1, id: 'a' });
-    const masked = prepareScan(scan, { autoSave: true, maskPersonalData: true, theme: 'light' });
+    const masked = redactReport(scan);
     expect(masked.inputText).not.toContain('9876543210');
-
-    const unmasked = prepareScan(scan, { autoSave: true, maskPersonalData: false, theme: 'light' });
-    expect(unmasked.inputText).toBe(scan.inputText);
+    expect(scan.inputText).toContain('9876543210');
   });
 
   it('falls back to memory when localStorage is unavailable', () => {
@@ -262,5 +260,23 @@ describe('history store', () => {
         if (!saved.ok) expect(saved.reason).toContain('QuotaExceededError');
       },
     );
+  });
+});
+
+it('does not revive persisted history after the browser clears site storage', () => {
+  const scan = analyze('A parcel will arrive tomorrow.', { now: 1, id: 'cleared' });
+  expect(saveState(addScan(emptyState(), scan)).ok).toBe(true);
+  window.localStorage.clear();
+  const loaded = loadState();
+  expect(loaded).toMatchObject({ ok: true, value: { scans: [] } });
+});
+
+it('reports exhausted quota even when a probe would fail', () => {
+  const scan = analyze('A parcel will arrive tomorrow.', { now: 1, id: 'quota' });
+  withStorage(fakeStorage(() => new DOMException('Full', 'QuotaExceededError')), () => {
+    expect(saveState(addScan(emptyState(), scan))).toMatchObject({
+      ok: false, reason: expect.stringContaining('QuotaExceededError'),
+    });
+    expect(loadState()).toMatchObject({ ok: true, value: { scans: [] } });
   });
 });

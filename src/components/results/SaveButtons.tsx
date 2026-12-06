@@ -2,30 +2,34 @@
  * Section 10 — save, copy and download.
  *
  *   Save    → masked copy goes into local history (`scamlens:v1`).
- *   Copy    → the analysis JSON goes to the clipboard.
- *   Download → a PNG snapshot of the results panel, falling back to JSON.
+ *   Copy    → the redacted analysis JSON goes to the clipboard.
+ *   Download → a redacted PNG report, falling back to redacted JSON.
  *
  * None of these make a network request.
  */
 
-import { useState, type RefObject } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { toPng } from 'html-to-image';
 import type { AnalysisResult } from '../../engine/types';
-import { addScan, loadState, prepareScan, saveState } from '../../storage/historyStore';
+import { redactReport } from '../../storage/report';
+import { addScan, loadState, saveState } from '../../storage/historyStore';
 
 interface SaveButtonsProps {
   result: AnalysisResult;
-  panel: RefObject<HTMLElement>;
   /** Called after a successful save so the page can confirm it. */
   onSaved: (message: string) => void;
 }
 
-export function SaveButtons({ result, panel, onSaved }: SaveButtonsProps): JSX.Element {
+export function SaveButtons({ result, onSaved }: SaveButtonsProps): JSX.Element {
   const [status, setStatus] = useState<string>('');
+  const active = useRef(false);
+  useEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, [result]);
 
   const flash = (message: string): void => {
     setStatus(message);
-    window.setTimeout(() => setStatus(''), 4000);
   };
 
   const handleSave = (): void => {
@@ -34,12 +38,11 @@ export function SaveButtons({ result, panel, onSaved }: SaveButtonsProps): JSX.E
       flash(`Could not save: ${loaded.reason}`);
       return;
     }
-    const settings = loaded.value.settings;
-    const stored = prepareScan(result, settings);
+    const stored = redactReport(result);
     const next = addScan(loaded.value, stored);
     const saved = saveState(next);
     if (saved.ok) {
-      flash(settings.maskPersonalData ? 'Saved (personal data masked).' : 'Saved to history.');
+      flash('Saved with personal data masked by detected patterns.');
       onSaved(stored.id);
     } else {
       flash(`Could not save: ${saved.reason}`);
@@ -47,11 +50,12 @@ export function SaveButtons({ result, panel, onSaved }: SaveButtonsProps): JSX.E
   };
 
   const handleCopy = async (): Promise<void> => {
-    const payload = JSON.stringify(result, null, 2);
+    const payload = JSON.stringify(redactReport(result), null, 2);
     try {
       await navigator.clipboard.writeText(payload);
       flash('Analysis JSON copied to clipboard.');
     } catch {
+      if (!active.current) return;
       if (copyFallback(payload)) {
         flash('Analysis JSON copied to clipboard.');
       } else {
@@ -61,19 +65,40 @@ export function SaveButtons({ result, panel, onSaved }: SaveButtonsProps): JSX.E
   };
 
   const handleDownload = async (): Promise<void> => {
-    const node = panel.current;
-    if (!node) return;
+    const report = redactReport(result);
+    const staging = document.createElement('div');
+    staging.setAttribute('aria-hidden', 'true');
+    Object.assign(staging.style, { position: 'fixed', left: '-10000px', top: '0' });
+    const node = document.createElement('article');
+    node.textContent = [
+      'ScamLens · Redacted analysis',
+      `Heuristic risk index: ${report.score}/100 (${report.verdict})`,
+      ...(report.inputTruncated ? ['Partial input: only the retained prefix was analysed.'] : []),
+      report.inputText,
+      ...report.findings.map((finding) => finding.label + ': ' + finding.explanation),
+    ].join('\n\n');
+    Object.assign(node.style, {
+      width: '720px',
+      padding: '24px', background: '#fff', color: '#0f172a',
+      font: '16px system-ui', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere',
+    });
+    staging.appendChild(node);
+    document.body.appendChild(staging);
     try {
-      const dataUrl = await toPng(node, { cacheBust: true });
+      const dataUrl = await toPng(node, { skipFonts: true });
+      if (!active.current) return;
       downloadDataUrl(dataUrl, `scamlens-${result.id}.png`);
       flash('Saved a PNG snapshot of this analysis.');
     } catch {
-      const payload = JSON.stringify(result, null, 2);
+      if (!active.current) return;
+      const payload = JSON.stringify(report, null, 2);
       downloadDataUrl(
         `data:application/json;charset=utf-8,${encodeURIComponent(payload)}`,
         `scamlens-${result.id}.json`,
       );
       flash('Image capture failed — downloaded the JSON instead.');
+    } finally {
+      staging.remove();
     }
   };
 
@@ -104,6 +129,9 @@ export function SaveButtons({ result, panel, onSaved }: SaveButtonsProps): JSX.E
       >
         Download
       </button>
+      <p className="basis-full text-xs text-slate-600 dark:text-slate-400">
+        Saved and exported reports use pattern-based masking. Review them before sharing.
+      </p>
       {status ? (
         <span role="status" className="text-sm text-slate-600 dark:text-slate-300">
           {status}
@@ -115,21 +143,19 @@ export function SaveButtons({ result, panel, onSaved }: SaveButtonsProps): JSX.E
 
 /** Clipboard fallback for browsers that block `navigator.clipboard`. */
 function copyFallback(text: string): boolean {
+  const area = document.createElement('textarea');
   try {
-    const area = document.createElement('textarea');
     area.value = text;
     area.setAttribute('readonly', '');
     area.style.position = 'fixed';
     area.style.opacity = '0';
     document.body.appendChild(area);
     area.select();
-    const ok =
-      document.execCommand('copy') ||
-      (document as unknown as { execCommand?: (cmd: string) => boolean }).execCommand?.('copy');
-    document.body.removeChild(area);
-    return Boolean(ok);
+    return document.execCommand('copy');
   } catch {
     return false;
+  } finally {
+    area.remove();
   }
 }
 

@@ -7,8 +7,9 @@
  * being a legitimate short link.
  */
 
+import { getDomain } from 'tldts';
 import type { UrlAnalysis, UrlCheck } from '../types';
-import { BRANDS, PUBLIC_SUFFIXES, RISKY_TLDS, SHORTENERS, TRUSTED_DOMAINS, BRAND_NAMES } from './brands';
+import { BRANDS, RISKY_TLDS, SHORTENERS, TRUSTED_DOMAINS, BRAND_NAMES } from './brands';
 import { foldForLookalike, isLookalike, structuralNormalize } from './similarity';
 
 const MAX_URL_LENGTH = 200;
@@ -26,16 +27,7 @@ const MAX_URL_RISK = 0.9;
 /** Return the registrable domain ("example.co.in") for a host. */
 export function getRegistrableDomain(host: string): string {
   const clean = host.toLowerCase().replace(/:\d+$/, '').replace(/\.$/, '');
-  if (!clean) return '';
-
-  const labels = clean.split('.').filter((l) => l.length > 0);
-  if (labels.length <= 1) return labels[0] ?? '';
-
-  const lastTwo = `${labels[labels.length - 2]}.${labels[labels.length - 1]}`;
-  if (PUBLIC_SUFFIXES.has(lastTwo) && labels.length >= 3) {
-    return `${labels[labels.length - 3]}.${lastTwo}`;
-  }
-  return lastTwo;
+  return getDomain(clean, { allowPrivateDomains: true }) ?? clean;
 }
 
 /**
@@ -49,25 +41,6 @@ function hostOf(normalized: string): string {
   const authority = (afterScheme.split(/[/?#]/)[0] ?? '').toLowerCase();
   const at = authority.lastIndexOf('@');
   return at >= 0 ? authority.slice(at + 1) : authority;
-}
-
-function protocolOf(normalized: string): string {
-  try {
-    return new URL(normalized).protocol;
-  } catch {
-    const m = /^([a-z][a-z0-9+.-]*):/i.exec(normalized);
-    return m?.[1]?.toLowerCase() ?? '';
-  }
-}
-
-/** Path + query of the URL, read straight from the string. */
-function pathOf(normalized: string): string {
-  const afterScheme = normalized.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '');
-  const slash = afterScheme.indexOf('/');
-  if (slash < 0) return '';
-  const raw = afterScheme.slice(slash);
-  const hash = raw.indexOf('#');
-  return hash >= 0 ? raw.slice(0, hash) : raw;
 }
 
 function countChar(haystack: string, needle: string): number {
@@ -122,11 +95,28 @@ function findMentionedBrands(host: string, path: string): string[] {
  * Run every static check against one URL.
  */
 export function analyzeUrl(raw: string, normalized: string): UrlAnalysis {
-  const host = hostOf(normalized);
+  const rawHost = hostOf(normalized);
+  let parsed: URL | undefined;
+  try {
+    parsed = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(normalized) ? normalized : `https://${normalized}`);
+  } catch {
+    // Keep the original evidence without interpreting it as a destination.
+  }
+  const host = parsed?.hostname.replace(/\.$/, '') ?? '';
   const registrableDomain = getRegistrableDomain(host);
-  const path = pathOf(normalized);
-  const protocol = protocolOf(normalized);
+  const path = parsed?.pathname ?? '';
+  const protocol = parsed?.protocol;
   const checks: UrlCheck[] = [];
+  const supported = protocol === 'http:' || protocol === 'https:';
+  if (!supported || !host) {
+    checks.push({
+      id: 'unsupported_url',
+      label: 'Malformed or unsupported URL',
+      severity: 'info',
+      detail: 'Only structurally valid HTTP and HTTPS destinations can be assessed.',
+    });
+    return { raw, normalized, host, registrableDomain, trusted: false, suspicious: false, score: 0, checks, verdict: 'Destination could not be assessed.' };
+  }
 
   // --- structural checks ------------------------------------------------
   if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host) || /^\[.*\]$/.test(host)) {
@@ -148,7 +138,7 @@ export function analyzeUrl(raw: string, normalized: string): UrlAnalysis {
     });
   }
 
-  const profile = scriptProfile(host);
+  const profile = scriptProfile(rawHost);
   const nonLatin = profile.cyrillic + profile.greek;
   if (nonLatin > 0 && profile.latin > 0) {
     checks.push({
@@ -159,14 +149,7 @@ export function analyzeUrl(raw: string, normalized: string): UrlAnalysis {
     });
   }
 
-  let hasUserInfo = false;
-  try {
-    const parsed = new URL(normalized);
-    hasUserInfo = parsed.username !== '' || parsed.password !== '';
-  } catch {
-    hasUserInfo = normalized.slice(0, normalized.indexOf('/', 8)).includes('@');
-  }
-  if (hasUserInfo) {
+  if (parsed?.username || parsed?.password) {
     checks.push({
       id: 'userinfo_at',
       label: 'URL contains "@" before the host',
@@ -183,6 +166,13 @@ export function analyzeUrl(raw: string, normalized: string): UrlAnalysis {
       severity: 'medium',
       detail:
         'Short links hide the real destination until you open them, so the destination cannot be judged from the text.',
+    });
+  }
+
+  if (normalized.includes('\\')) {
+    checks.push({
+      id: 'backslash', label: 'Backslash in URL', severity: 'high',
+      detail: 'Browsers can interpret backslashes as URL separators. Check the parsed hostname carefully.',
     });
   }
 
@@ -255,7 +245,10 @@ export function analyzeUrl(raw: string, normalized: string): UrlAnalysis {
   }
 
   // --- brand checks ----------------------------------------------------
-  const trusted = TRUSTED_DOMAINS.has(registrableDomain);
+  const trusted = TRUSTED_DOMAINS.has(registrableDomain) &&
+    (host === registrableDomain || host.endsWith(`.${registrableDomain}`)) &&
+    !parsed?.username && !parsed?.password;
+  const lookalike = trusted ? undefined : isLookalike(rawHost, BRAND_NAMES);
 
   const mentionedBrands = findMentionedBrands(host, path);
   const mentionedBrand = mentionedBrands[0];
@@ -269,8 +262,7 @@ export function analyzeUrl(raw: string, normalized: string): UrlAnalysis {
   }
 
   if (!trusted) {
-    const lookalike = isLookalike(host, BRAND_NAMES);
-    if (lookalike.lookalike) {
+    if (lookalike?.lookalike) {
       checks.push({
         id: 'lookalike_domain',
         label: `Look-alike of "${lookalike.name}"`,
@@ -313,9 +305,9 @@ export function analyzeUrl(raw: string, normalized: string): UrlAnalysis {
   if (trusted) {
     checks.push({
       id: 'trusted_domain',
-      label: 'Registrable domain matches a known legitimate domain',
+      label: 'Registrable domain matches a recognized brand domain',
       severity: 'info',
-      detail: `"${registrableDomain}" is the real registrable domain for a known brand.`,
+      detail: `"${registrableDomain}" matches the bundled list. This check provides no live ownership or reputation verification.`,
     });
   }
 
@@ -324,37 +316,26 @@ export function analyzeUrl(raw: string, normalized: string): UrlAnalysis {
   for (const check of checks) score += SEVERITY_WEIGHT[check.severity];
   score = Math.min(MAX_URL_RISK, Math.round(score * 1000) / 1000);
 
-  if (trusted) {
-    return {
-      raw,
-      normalized,
-      host,
-      registrableDomain,
-      trusted: true,
-      suspicious: false,
-      score: 0,
-      checks,
-      verdict: `Trusted domain (${registrableDomain}). Links alone cannot prove a message is safe.`,
-    };
-  }
-
   const suspicious = checks.some((c) => c.severity === 'high') || score >= 0.5;
-  const lookalike = isLookalike(host, BRAND_NAMES);
-  const lookalikeOf = lookalike.lookalike ? [lookalike.name] : undefined;
+  const lookalikeOf = lookalike?.lookalike ? [lookalike.name] : undefined;
 
   return {
     raw,
     normalized,
     host,
     registrableDomain,
-    trusted: false,
+    trusted,
     suspicious,
     score,
     checks,
     lookalikeOf,
     verdict: suspicious
       ? 'Likely a phishing or fraud link — do not open it.'
-      : 'No structural problem found; still treat with care, as checks here are structural only.',
+      : checks.some((check) => check.id === 'shortener')
+        ? 'Shortened link. Its destination is unknown.'
+        : trusted
+          ? 'Recognized domain. The destination and message still require verification.'
+          : 'No strong structural warning found. The destination still requires verification.',
   };
 }
 

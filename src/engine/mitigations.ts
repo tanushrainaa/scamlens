@@ -43,11 +43,10 @@ const NEGATION_PATTERNS: readonly RegExp[] = [
   /\b(?:mat batao|kisi ko mat|mat karo|bato mat|mat share karo)\b/,
 ];
 
-/**
- * How far around a matched keyword we look for a safety warning. Bank alerts
- * put the "do not share" clause a sentence away from the OTP, so the window has
- * to be generous — 120 characters.
- */
+// Limit the clause lookup and the adjacent code announcement check.
+const WARNING_SOURCE = NEGATION_PATTERNS.map((pattern) => pattern.source).join('|');
+const WARNING_RE = new RegExp(WARNING_SOURCE, 'i');
+const ALL_WARNINGS_RE = new RegExp(WARNING_SOURCE, 'gi');
 const NEGATION_WINDOW = 120;
 
 const MONEY_RE =
@@ -77,29 +76,26 @@ export interface MitigationResult {
 
 /** Remove safety warnings so they cannot be mistaken for a request. */
 function stripNegations(text: string): string {
-  let out = text;
-  for (const re of NEGATION_PATTERNS) {
-    out = out.replace(re, ' ');
-  }
-  return out;
+  return text.replace(ALL_WARNINGS_RE, ' ');
 }
 
-/** True when a safety warning sits near any of the finding's matches. */
+/** Exclude a rule only when every match belongs to a warning or code announcement. */
 function hasNegationNear(original: string, matches: { start: number; end: number }[]): boolean {
   if (matches.length === 0) return false;
 
-  let earliest = original.length;
-  let latest = 0;
-  for (const m of matches) {
-    earliest = Math.min(earliest, m.start);
-    latest = Math.max(latest, m.end);
-  }
-  const window = original.slice(
-    Math.max(0, earliest - NEGATION_WINDOW),
-    Math.min(original.length, latest + NEGATION_WINDOW),
-  );
+  return matches.every(({ start, end }) => {
+    const before = original.slice(Math.max(0, start - NEGATION_WINDOW), start).toLowerCase();
+    const evidence = original.slice(start, end).toLowerCase();
+    const prefix = before.split(/[.!?;\n]|\b(?:but|however|instead|then|now)\b/).pop() ?? '';
+    if (ASK_RE.test(stripNegations(prefix + evidence))) return false;
+    if (WARNING_RE.test(prefix + evidence)) return true;
 
-  return NEGATION_PATTERNS.some((re) => re.test(window));
+    // An informational code announcement can precede its explicit safety warning.
+    const following = original.slice(end, end + NEGATION_WINDOW).toLowerCase();
+    const [ending, nextSentence = ''] = following.split(/[.!?;\n]/, 2);
+    const announcement = /\botp\s*(?:(?:for [a-z ]{1,40} )?is\s*)?[:#]?\s*\d{4,8}\b/.test(prefix + evidence + ending);
+    return announcement && /^(?:bank will never ask|do not share|never share|don't share)\b/.test(nextSentence.trim());
+  });
 }
 
 /**
@@ -133,52 +129,24 @@ export function applyMitigations(input: MitigationInput): MitigationResult {
     adjusted.push({
       ...finding,
       mitigated: true,
-      mitigationReason:
-        'A safety warning near the matched text ("do not share", "bank will never ask", or similar) indicates this is a warning about the scam, not a request from it.',
+      mitigationReason: 'The matched evidence forms part of a credential warning or a code announcement with an explicit warning.',
     });
-    // Removing this finding's weight from the noisy-OR is worth most of it.
-    reduction += Math.min(0.4, finding.weight * 0.8);
     mitigations.push({
       id: `safety_warning_${finding.ruleId}`,
       category: finding.category,
       title: `Safety warning downgrades "${finding.label}"`,
       explanation:
-        'The message contains a warning about exactly this kind of request near the matched text. That is the behaviour of a genuine sender protecting you, not of one asking you.',
-      reduction: Math.min(0.4, finding.weight * 0.8),
+        'The matched rule weight was excluded in this context. A warning does not establish who sent the message.',
+      reduction: 0,
     });
   }
 
-  // --- 2. Trusted domain ---------------------------------------------
-  const trustedUrls = urls.filter((u) => u.trusted);
-  if (trustedUrls.length > 0) {
-    const domains = trustedUrls.map((u) => u.registrableDomain);
-    reduction += 0.15;
-    mitigations.push({
-      id: 'trusted_link',
-      category: 'suspicious_link',
-      title: 'Link points to a known legitimate domain',
-      explanation: `The registrable domain of ${domains.join(', ')} matches a domain operated by a known brand. The link itself is not a structural tell — check it only if you were expecting it.`,
-      reduction: 0.15,
-    });
-    for (let i = 0; i < adjusted.length; i += 1) {
-      const f = adjusted[i];
-      if (f.category === 'suspicious_link' && !f.mitigated) {
-        adjusted[i] = {
-          ...f,
-          mitigated: true,
-          mitigationReason: 'The link points to a domain that matches a known legitimate brand domain.',
-        };
-      }
-    }
-  }
-
-  // --- 3. No money, no action, no link ---------------------------------
+  // --- 2. No money, no action, no link ---------------------------------
   const clean = stripNegations(normalized);
-  const hasSuspiciousLink = urls.some((u) => u.suspicious);
   const asksForMoney = MONEY_RE.test(clean);
   const asksForAction = ASK_RE.test(clean);
 
-  if (!hasSuspiciousLink && !asksForMoney && !asksForAction) {
+  if (urls.length === 0 && !asksForMoney && !asksForAction) {
     reduction += 0.1;
     mitigations.push({
       id: 'no_money_or_action',
@@ -189,7 +157,7 @@ export function applyMitigations(input: MitigationInput): MitigationResult {
     });
   }
 
-  // --- 4. Informational transaction alert ------------------------------
+  // --- 3. Informational transaction alert ------------------------------
   const isTransactionAlert =
     urls.length === 0 && MASKED_ACCOUNT_RE.test(clean) && AMOUNT_RE.test(clean) && !ASK_RE.test(clean);
 

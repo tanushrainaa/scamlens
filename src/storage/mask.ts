@@ -12,10 +12,10 @@ export const MASK_CHAR = '*';
 const EMAIL_RE = /\b([A-Za-z0-9._%+-]+)@([A-Za-z0-9.-]+\.[A-Za-z]{2,})\b/g;
 
 /** Mask the local part of a UPI handle, keeping the @handle visible. */
-const UPI_RE = /\b([A-Za-z0-9._-]{2,})@([a-z]{2,})\b/g;
+const UPI_RE = /\b([A-Za-z0-9._-]{1,})@([a-z]{2,})\b/gi;
 
 /** Indian PAN: five letters, four digits, one letter. */
-const PAN_RE = /\b[A-Z]{5}[0-9]{4}[A-Z]\b/g;
+const PAN_RE = /\b[A-Z]{5}[0-9]{4}[A-Z]\b/gi;
 
 /** Card number written in groups of four. */
 const CARD_RE = /\b(?:\d{4}[ -]?){3}\d{4}\b/g;
@@ -41,7 +41,16 @@ function maskDigits(match: string): string {
  * Returns the masked text; it is always the same length as the input.
  */
 export function maskPersonalData(input: string): string {
-  let out = input;
+  let out = maskUrlDetails(input);
+  out = out.replace(
+    /\b(?:otp(?: for [a-z ]{1,40}(?= is\b))?|pin|(?:verification|security) code|account(?: number| no\.?)?)\s*(?:is\s*|[:=#]\s*|\s+)([\d -]{4,}\d|\d{4})\b/gi,
+    (match: string, value: string) => match.slice(0, -value.length) + maskDigits(value),
+  );
+
+  out = out.replace(
+    /\b(?:token|password|secret|api[ _-]?key)\s*(?:is\s+|[:=#]\s*)([\w.+/~%-]+)/gi,
+    (match: string, value: string) => match.slice(0, -value.length) + stars(value.length),
+  );
 
   // E-mail and UPI first: both contain "@", and a UPI handle would otherwise be
   // partially eaten by the generic digit rules.
@@ -54,7 +63,7 @@ export function maskPersonalData(input: string): string {
   // Longest digit runs first, so a 16-digit card is not caught as an Aadhaar.
   out = out.replace(CARD_RE, maskDigits);
   out = out.replace(AADHAAR_RE, maskDigits);
-  out = out.replace(PHONE_RE, (m, digits: string) => m.replace(digits, stars(digits.length)));
+  out = out.replace(PHONE_RE, (m, digits: string) => m.slice(0, -digits.length).replace(/\d/g, MASK_CHAR) + stars(digits.length));
 
   return out;
 }
@@ -62,4 +71,21 @@ export function maskPersonalData(input: string): string {
 /** True when masking changed the text. */
 export function hasPersonalData(input: string): boolean {
   return maskPersonalData(input) !== input;
+}
+
+/** Remove user info and all path/query/fragment data from web addresses. */
+export function maskUrlDetails(value: string): string {
+  return value.replace(/[^\s<>"']+/g, (token) => {
+    const separator = token.indexOf('//');
+    const scheme = separator === 0 || (separator > 0 && token[separator - 1] === ':');
+    const start = scheme ? separator + 2 : 0;
+    const body = token.slice(start);
+    const suffix = body.search(/[/?#\\]/);
+    const authority = suffix === -1 ? body : body.slice(0, suffix);
+    if (!scheme && !authority.includes('.')) return token;
+    const at = scheme ? authority.lastIndexOf('@') : -1;
+    if (at === -1 && suffix === -1) return token;
+    const host = at === -1 ? authority : stars(at) + authority.slice(at);
+    return token.slice(0, start) + host + (suffix === -1 ? '' : stars(body.length - suffix));
+  });
 }

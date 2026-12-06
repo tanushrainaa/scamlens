@@ -97,7 +97,7 @@ describe('registrable domain', () => {
   it('handles two-level public suffixes', () => {
     expect(getRegistrableDomain('a.b.sbi.co.in')).toBe('sbi.co.in');
     expect(getRegistrableDomain('mail.incometax.gov.in')).toBe('incometax.gov.in');
-    expect(getRegistrableDomain('x.y.nhs.uk')).toBe('nhs.uk');
+    expect(getRegistrableDomain('x.y.nhs.uk')).toBe('y.nhs.uk');
     expect(getRegistrableDomain('a.b.com.au')).toBe('b.com.au');
   });
 

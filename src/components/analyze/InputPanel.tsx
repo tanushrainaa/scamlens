@@ -48,13 +48,14 @@ export function InputPanel({
       <textarea
         id="scamlens-input"
         value={value}
-        onChange={(event) => onChange(event.target.value.slice(0, MAX_INPUT_LENGTH))}
+        onChange={(event) => onChange(event.target.value)}
         rows={9}
+        aria-describedby="analysis-length"
         placeholder="Example: Your account will be blocked. Share your OTP to verify."
         className="scamlens-scroll mt-4 w-full resize-y rounded-xl border border-slate-300 bg-white p-3 font-mono text-sm leading-relaxed text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
       />
 
-      <div className="mt-2 flex items-center justify-between text-xs" aria-live="polite">
+      <div id="analysis-length" className="mt-2 flex items-center justify-between text-xs">
         <span className={tooLong ? 'text-red-600' : 'text-slate-500 dark:text-slate-400'}>
           {value.length.toLocaleString()} / {MAX_INPUT_LENGTH.toLocaleString()} characters
         </span>

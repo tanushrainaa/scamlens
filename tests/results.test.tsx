@@ -8,7 +8,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 
 const { toPng } = vi.hoisted(() => ({
-  toPng: vi.fn(async () => 'data:image/png;base64,iVBORw0KGgo='),
+  toPng: vi.fn(async (_node: HTMLElement) => 'data:image/png;base64,iVBORw0KGgo='),
 }));
 
 vi.mock('html-to-image', () => ({ toPng }));
@@ -136,4 +136,48 @@ describe('save, copy and download', () => {
       HTMLAnchorElement.prototype.click = originalClick;
     }
   });
+});
+
+it('uses masked data for clipboard and the PNG source element', async () => {
+  const user = userEvent.setup();
+  const secret = '482913';
+  const writeText = vi.fn<(value: string) => Promise<void>>().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+  let pngContent = '';
+  toPng.mockImplementationOnce(async (node) => {
+    expect(node.style.position).toBe('');
+    expect(node.parentElement?.style.position).toBe('fixed');
+    pngContent = node.textContent ?? '';
+    return 'data:image/png;base64,';
+  });
+  const clicked = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+  try {
+    await analyse(`Your OTP is ${secret}. Contact us for assistance.`);
+    await user.click(screen.getByRole('button', { name: 'Copy JSON' }));
+    expect(writeText.mock.calls[0]?.[0]).not.toContain(secret);
+    await user.click(screen.getByRole('button', { name: 'Download' }));
+    expect(pngContent).toContain('Redacted analysis');
+    expect(pngContent).not.toContain(secret);
+  } finally {
+    clicked.mockRestore();
+  }
+});
+
+it('downloads only redacted JSON when the PNG renderer fails', async () => {
+  const user = userEvent.setup();
+  const clicks: string[] = [];
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+    clicks.push(this.href);
+  });
+  toPng.mockRejectedValueOnce(new Error('render failed'));
+  try {
+    await analyse('Your OTP is 482913. A status link is https://example.com?token=private-value');
+    await user.click(screen.getByRole('button', { name: 'Download' }));
+    const payload = decodeURIComponent(clicks[0].split(',')[1]);
+    expect(JSON.parse(payload)).toMatchObject({ reportVersion: 1, redacted: true });
+    expect(payload).not.toContain('482913');
+    expect(payload).not.toContain('private-value');
+  } finally {
+    click.mockRestore();
+  }
 });

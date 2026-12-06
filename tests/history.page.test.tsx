@@ -2,7 +2,7 @@
  * History page tests: save, list, reopen, delete, clear, and the empty state.
  */
 
-import { describe, expect, it, beforeEach } from 'vitest';
+import { describe, expect, it, beforeEach, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App } from '../src/App';
@@ -66,10 +66,15 @@ describe('history page', () => {
     render(<App />);
 
     await analyseAndSave(SCAM_TEXT);
+    const stored = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? '{}');
+    stored.scans[0].engineVersion = '0.9.5';
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(stored));
     await user.click(screen.getByRole('link', { name: 'History' }));
     await user.click(screen.getByRole('button', { name: 'Reopen' }));
 
     const input = screen.getByLabelText('Message to analyse') as HTMLTextAreaElement;
+    expect(screen.getByText(/Viewing a saved assessment/)).toBeInTheDocument();
+    expect(screen.getByText(/Engine v0.9.5/)).toBeInTheDocument();
     expect(input.value).toBe(SCAM_TEXT);
     expect(screen.getByRole('heading', { level: 3, name: /Risk score$/ })).toBeInTheDocument();
   });
@@ -142,4 +147,25 @@ describe('history page', () => {
     const stored = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? '{}');
     expect(stored.scans[0]?.inputText.length).toBe(MAX_INPUT_LENGTH);
   });
+});
+
+it('reports a failed deletion and keeps the saved row visible', async () => {
+  const user = userEvent.setup();
+  render(<App />);
+  await analyseAndSave(SCAM_TEXT);
+  await user.click(screen.getByRole('link', { name: 'History' }));
+  const stored = window.localStorage.getItem(STORAGE_KEY);
+  const setItem = Storage.prototype.setItem;
+  const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
+    if (key === STORAGE_KEY) throw new DOMException('quota', 'QuotaExceededError');
+    setItem.call(this, key, value);
+  });
+  try {
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(screen.getByRole('alert')).toHaveTextContent(/could not write history/i);
+    expect(screen.getByRole('button', { name: 'Reopen' })).toBeInTheDocument();
+    expect(window.localStorage.getItem(STORAGE_KEY)).toBe(stored);
+  } finally {
+    spy.mockRestore();
+  }
 });

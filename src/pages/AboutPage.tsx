@@ -19,8 +19,7 @@ export function AboutPage(): JSX.Element {
           it.
         </p>
         <p className="leading-relaxed text-slate-700 dark:text-slate-200">
-          It is a <strong>risk-assessment tool, not a guarantee</strong>. A low score does not mean a message
-          is safe, and a high score does not mean it is definitely a scam.
+          The score is a <strong>heuristic risk index</strong>. Verify unfamiliar requests through an independent channel, even when the score is low.
         </p>
       </section>
 
@@ -67,8 +66,7 @@ export function AboutPage(): JSX.Element {
         <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Privacy</h2>
         <p className="leading-relaxed text-slate-700 dark:text-slate-200">
           ScamLens is a static web app. There is no backend and no analytics. Your text is processed by
-          JavaScript in your own browser and never sent anywhere. History is written to your browser&apos;s
-          local storage, which only your device can read. Clearing your browser data clears it too.
+          JavaScript in your own browser and never sent anywhere. History is saved only when you choose to save a report. Saved and exported reports use pattern-based masking. Review an export before sharing it. Clearing site data removes local history.
         </p>
       </section>
     </div>

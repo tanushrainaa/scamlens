@@ -19,7 +19,7 @@ const ZERO_WIDTH = new Set([0x200b, 0x200c, 0x200d, 0x2060, 0xfeff, 0x180e, 0x20
  * The TLD must be at least two letters, which keeps "Rs. 500" and "e.g." out.
  */
 const URL_RE =
-  /(?:(?:https?|ftp):\/\/)?(?:(?:[a-z0-9\u00a1-\uffff](?:[a-z0-9\u00a1-\uffff-]{0,61}[a-z0-9\u00a1-\uffff])?\.)+[a-z\u00a1-\uffff-]{2,}|(?:\d{1,3}\.){3}\d{1,3})(?::\d+)?(?:\/[^\s<>"')\]]*)?/gi;
+  /(?:(?<![a-z0-9+.-])[a-z][a-z0-9+.-]{0,31}:\/\/[^\s<>"')]*|(?:(?:[a-z0-9\u00a1-\uffff](?:[a-z0-9\u00a1-\uffff-]{0,61}[a-z0-9\u00a1-\uffff])?\.)+[a-z\u00a1-\uffff-]{2,}|(?:\d{1,3}\.){3}\d{1,3})(?::\d+)?(?:[/?#][^\s<>"')\]]*)?)/gi;
 
 export interface ExtractedUrl {
   /** The URL exactly as it appears in the original text. */
@@ -39,7 +39,7 @@ interface ScanText {
 function buildScanText(text: string): ScanText {
   const out: string[] = [];
   const map: number[] = [];
-  const lower = text.toLowerCase();
+
   let i = 0;
 
   while (i < text.length) {
@@ -51,7 +51,7 @@ function buildScanText(text: string): ScanText {
       continue;
     }
 
-    if (lower.startsWith('hxxps://', i)) {
+    if (text.slice(i, i + 8).toLowerCase() === 'hxxps://') {
       for (let k = 0; k < 8; k += 1) {
         out.push('https://'[k] ?? '');
         map.push(i);
@@ -59,7 +59,7 @@ function buildScanText(text: string): ScanText {
       i += 8;
       continue;
     }
-    if (lower.startsWith('hxxp://', i)) {
+    if (text.slice(i, i + 7).toLowerCase() === 'hxxp://') {
       for (let k = 0; k < 7; k += 1) {
         out.push('http://'[k] ?? '');
         map.push(i);
@@ -84,7 +84,7 @@ function buildScanText(text: string): ScanText {
 
 /** Trim trailing sentence punctuation from a candidate URL. */
 function trimTrailing(raw: string): { text: string; trimmed: number } {
-  const TRAILING = /[.,;:!?'")\]>]+$/;
+  const TRAILING = /[.,;:!?'")>]+$/;
   let trimmed = 0;
   let current = raw;
   const m = TRAILING.exec(raw);
@@ -97,6 +97,7 @@ function trimTrailing(raw: string): { text: string; trimmed: number } {
 
 /** Extract every URL-looking substring from `text`. */
 export function extractUrls(text: string): ExtractedUrl[] {
+  if (!text.includes('.') && !text.includes('://')) return [];
   const scan = buildScanText(text);
   const results: ExtractedUrl[] = [];
   const seen = new Set<string>();
@@ -120,7 +121,7 @@ export function extractUrls(text: string): ExtractedUrl[] {
 
     // Reject matches with no ASCII alphanumeric at all: Devanagari and other
     // Indic text can otherwise look like "word.word".
-    if (!/[a-z0-9]/i.test(matchText)) {
+    if (!matchText.includes('://') && !/[a-z0-9]/i.test(matchText)) {
       URL_RE.lastIndex = matchEnd;
       m = URL_RE.exec(scan.text);
       continue;
@@ -128,7 +129,7 @@ export function extractUrls(text: string): ExtractedUrl[] {
 
     // Skip email local parts: "user@example.com" -> the domain is not a link.
     const prevChar = matchStart > 0 ? scan.text[matchStart - 1] : '';
-    if (prevChar === '@') {
+    if (prevChar === '@' || (!matchText.includes('://') && /^\S*:\/\/[^\s]*$/.test(scan.text.slice(Math.max(0, matchStart - 128), matchStart)))) {
       URL_RE.lastIndex = matchEnd;
       m = URL_RE.exec(scan.text);
       continue;
@@ -144,7 +145,7 @@ export function extractUrls(text: string): ExtractedUrl[] {
     const origStart = scan.map[matchStart] as number;
     const origEnd = (scan.map[matchEnd - trimmed - 1] as number) + 1;
     const raw = text.slice(origStart, origEnd);
-    const normalized = trimmedText.startsWith('//') ? `http://${trimmedText.slice(2)}` : trimmedText;
+    const normalized = trimmedText;
 
     const key = `${raw}|${normalized}`;
     if (!seen.has(key)) {
@@ -160,17 +161,8 @@ export function extractUrls(text: string): ExtractedUrl[] {
 }
 
 /** True when the entire input is a single URL. */
-export function isWholeInputUrl(text: string): boolean {
-  const trimmed = text.trim();
-  if (trimmed.length < 10) return false;
-
-  const urls = extractUrls(trimmed);
-  if (urls.length !== 1) return false;
-
-  const only = urls[0];
-  // The URL must start at the very beginning and cover most of the input.
-  const lead = trimmed.slice(0, only.start).trim();
-  const trail = trimmed.slice(only.end).trim();
-  const covered = trimmed.length - lead.length - trail.length;
-  return only.start <= 1 && only.end >= trimmed.length - 1 && covered / trimmed.length >= 0.8;
+export function isWholeInputUrl(text: string, urls = extractUrls(text)): boolean {
+  if (urls.length !== 1 || text.trim().length < 10) return false;
+  const [only] = urls;
+  return text.slice(0, only.start).trim() === '' && /^[.!?]?$/.test(text.slice(only.end).trim());
 }

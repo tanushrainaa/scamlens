@@ -28,6 +28,7 @@ import { applyMitigations } from './mitigations';
 import { buildHighlights } from './highlight';
 import {
   capMatches,
+  MAX_MATCHES_PER_FINDING,
   combosFor,
   computeCategoryScores,
   computeScore,
@@ -35,7 +36,7 @@ import {
   verdictFor,
 } from './scoring';
 
-export const ENGINE_VERSION = '1.0.0';
+export const ENGINE_VERSION = '1.1.0';
 
 /** Below this, there is not enough text to say anything meaningful. */
 const MIN_INPUT_LENGTH = 4;
@@ -68,30 +69,18 @@ function identityLayer(text: string): Layer {
  * by `lastIndex`, so it is executed once and the loop is broken out of. Without
  * that guard a rule author who forgets the `g` flag would hang the browser.
  */
-function runPattern(pattern: RegExp, layerText: string, map: readonly number[]): Match[] {
+function runPattern(pattern: RegExp, { text, map, endMap }: Layer): Match[] {
   const out: Match[] = [];
   pattern.lastIndex = 0;
-  let m = pattern.exec(layerText);
-  if (!pattern.global) {
-    if (m) {
-      const end = m.index + (m[0]?.length ?? 0);
-      if (m[0] && end - m.index > 0 && m.index < map.length && end - 1 < map.length) {
-        out.push({ start: map[m.index] as number, end: (map[end - 1] as number) + 1, text: m[0] });
-      }
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(text))) {
+    const start = match.index;
+    const last = start + match[0].length - 1;
+    if (last >= start && last < map.length) {
+      out.push({ start: map[start], end: endMap?.[last] ?? map[last] + 1, text: match[0] });
     }
-    return out;
-  }
-  while (m) {
-    const start = m.index;
-    const end = start + (m[0]?.length ?? 0);
-    if (end > start && start < map.length && end - 1 < map.length) {
-      out.push({ start: map[start] as number, end: (map[end - 1] as number) + 1, text: m[0] });
-    }
-    if ((m[0]?.length ?? 0) === 0) {
-      // Zero-width match: nudge past it so the scan always advances.
-      pattern.lastIndex = start + 1;
-    }
-    m = pattern.exec(layerText);
+    if (!pattern.global) break;
+    if (last < start) pattern.lastIndex = start + 1;
   }
   return out;
 }
@@ -116,7 +105,7 @@ function runRules(rules: readonly Rule[], layers: readonly Layer[]): Finding[] {
     const collected: Match[] = [];
     for (const pattern of rule.patterns) {
       for (const layer of layers) {
-        collected.push(...runPattern(pattern, layer.text, layer.map));
+        collected.push(...runPattern(pattern, layer));
       }
     }
 
@@ -128,7 +117,7 @@ function runRules(rules: readonly Rule[], layers: readonly Layer[]): Finding[] {
       category: rule.category,
       label: rule.label,
       weight: rule.weight,
-      matches: capMatches(matches),
+      matches,
       explanation: rule.explanation,
       legitimateBehavior: rule.legitimateBehavior,
     });
@@ -142,7 +131,11 @@ function buildObfuscationFinding(obfuscations: readonly Obfuscation[], original:
   if (obfuscations.length === 0) return null;
 
   const severe = obfuscations.some((o) => SEVERE_OBFUSCATION.has(o.kind));
-  const precise = obfuscations.filter((o) => !WHOLE_TEXT_OBFUSCATION.has(o.kind));
+  const precise: Obfuscation[] = [];
+  for (const obfuscation of obfuscations) {
+    if (!WHOLE_TEXT_OBFUSCATION.has(obfuscation.kind)) precise.push(obfuscation);
+    if (precise.length === MAX_MATCHES_PER_FINDING) break;
+  }
 
   const matches: Match[] = precise.map((o) => {
     const start = Math.max(0, Math.min(o.start, original.length - 1));
@@ -150,10 +143,7 @@ function buildObfuscationFinding(obfuscations: readonly Obfuscation[], original:
     return { start, end, text: original.slice(start, end) };
   });
 
-  const detail = obfuscations
-    .map((o) => o.detail)
-    .filter((d, i, arr) => arr.indexOf(d) === i)
-    .join(' ');
+  const detail = [...new Set(obfuscations.map((item) => item.detail))].join(' ');
 
   return {
     ruleId: 'obfuscated_text',
@@ -184,7 +174,7 @@ function buildUrlFindings(
       text: url.raw,
     };
 
-    if (url.trusted) continue;
+    if ((url.trusted && !url.suspicious) || url.checks.some((check) => check.id === 'unsupported_url')) continue;
 
     if (url.suspicious) {
       findings.push({
@@ -215,7 +205,10 @@ function buildUrlFindings(
     }
   }
 
-  return findings;
+  return dedupeByRule(findings).map((strongest) => ({
+    ...strongest,
+    matches: findings.filter((finding) => finding.ruleId === strongest.ruleId).flatMap((finding) => finding.matches),
+  }));
 }
 
 function buildActions(findings: readonly Finding[], urls: readonly UrlAnalysis[]): string[] {
@@ -365,11 +358,14 @@ function emptyCategoryScores(): Record<Category, number> {
   return Object.fromEntries(CATEGORIES.map((c) => [c, 0])) as Record<Category, number>;
 }
 
-function neutralResult(text: string, now: number, id: string): AnalysisResult {
+function neutralResult(
+  text: string, now: number, id: string, engineVersion: string, inputTruncated: boolean,
+): AnalysisResult {
   return {
     id,
     createdAt: now,
     inputText: text,
+    inputTruncated,
     inputType: 'message',
     score: 0,
     verdict: 'low',
@@ -380,7 +376,7 @@ function neutralResult(text: string, now: number, id: string): AnalysisResult {
     highlights: [],
     urls: [],
     actions: ['Paste a suspicious message, email, SMS or URL to analyse it.'],
-    engineVersion: ENGINE_VERSION,
+    engineVersion,
     scoreTerms: [
       {
         source: 'insufficient_input',
@@ -400,22 +396,24 @@ function neutralResult(text: string, now: number, id: string): AnalysisResult {
 export function analyze(text: string, options: AnalyzeOptions = {}): AnalysisResult {
   const now = options.now ?? Date.now();
   const id = options.id ?? `scamlens-${now.toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-  const trimmed = text.trim();
+  const original = text.slice(0, MAX_INPUT_LENGTH);
+  const trimmed = original.trim();
+  const inputTruncated = text.length > original.length;
 
   if (trimmed.length < MIN_INPUT_LENGTH) {
-    return neutralResult(text, now, id);
+    return neutralResult(original, now, id, options.engineVersion ?? ENGINE_VERSION, inputTruncated);
   }
 
-  const original = text.slice(0, MAX_INPUT_LENGTH);
   const normalized = normalize(original);
-  const inputType = isWholeInputUrl(original) ? 'url' : 'message';
+  const extracted: ExtractedUrl[] = extractUrls(original);
+  const inputType = isWholeInputUrl(original, extracted) ? 'url' : 'message';
 
   // --- 1. Rule findings -------------------------------------------------
-  const keywordFindings = runRules(RULES, [
-    normalized.deobfuscated,
-    normalized.deobfuscatedAlt,
-    normalized.compressed,
-  ]);
+  const layers = [normalized.deobfuscated, normalized.compressed];
+  if (normalized.deobfuscatedAlt.text !== normalized.deobfuscated.text) {
+    layers.splice(1, 0, normalized.deobfuscatedAlt);
+  }
+  const keywordFindings = runRules(RULES, layers);
   const rawFindings = runRules(
     RULES.filter((rule) => rule.rawOnly),
     [identityLayer(original)],
@@ -427,7 +425,6 @@ export function analyze(text: string, options: AnalyzeOptions = {}): AnalysisRes
   if (obfuscationFinding) findings.push(obfuscationFinding);
 
   // --- 2. URLs ----------------------------------------------------------
-  const extracted: ExtractedUrl[] = extractUrls(original);
   const urls = extracted.map((u) => analyzeUrl(u.raw, u.normalized));
   findings.push(...buildUrlFindings(urls, extracted));
 
@@ -441,7 +438,11 @@ export function analyze(text: string, options: AnalyzeOptions = {}): AnalysisRes
     findings: deduped,
     urls,
   });
-  const finalFindings = mitigationResult.findings;
+  const finalFindings = mitigationResult.findings.map((finding) => ({
+    ...finding, matches: capMatches(finding.matches).map((match) => ({
+      ...match, text: original.slice(match.start, match.end),
+    })),
+  }));
 
   // --- 5. Combinations and score ----------------------------------------
   const combos = combosFor(finalFindings);
@@ -484,13 +485,14 @@ export function analyze(text: string, options: AnalyzeOptions = {}): AnalysisRes
     source: 'noisy-or',
     kind: 'baseline',
     weight: risk,
-    note: `Base ${Math.round(baseRisk * 100)} + combinations ${Math.round(comboRisk * 100)} → ${Math.round(risk * 100)}/100`,
+    note: `Base ${Math.round(baseRisk * 100)}/100 and boost index ${Math.round(comboRisk * 100)}/100 combine before reductions → ${Math.round(risk * 100)}/100`,
   });
 
   return {
     id,
     createdAt: now,
     inputText: original,
+    inputTruncated,
     inputType,
     score,
     verdict,

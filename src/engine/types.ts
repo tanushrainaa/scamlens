@@ -175,6 +175,7 @@ export interface AnalysisResult {
   id: string;
   createdAt: number;
   inputText: string;
+  inputTruncated?: boolean;
   inputType: InputType;
   score: number;
   verdict: Verdict;

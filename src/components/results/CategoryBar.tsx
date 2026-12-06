@@ -1,8 +1,7 @@
 /**
  * Section 9 — the per-category score chart.
  *
- * A horizontal bar per risk category, showing how much of the total risk came
- * from each. Categories with a zero score are still listed so the reader can see
+ * A horizontal index per risk category, calculated from its signals and boosts. Categories with a zero score are still listed so the reader can see
  * that they were considered.
  */
 
@@ -53,7 +52,7 @@ export function CategoryBar({ scores }: CategoryBarProps): JSX.Element {
           <Tooltip
             contentStyle={TOOLTIP_STYLE}
             cursor={{ fill: 'rgba(148, 163, 184, 0.15)' }}
-            formatter={(value: number) => [`${value} / 100`, 'Score']}
+            formatter={(value: number) => [`${value} / 100`, 'Category index']}
           />
           <Bar dataKey="score" radius={[0, 4, 4, 0]} maxBarSize={22}>
             {data.map((datum) => (

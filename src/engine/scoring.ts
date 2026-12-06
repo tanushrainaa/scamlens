@@ -30,7 +30,7 @@ export const NOISY_OR_EPSILON = 1e-12;
 export function noisyOr(weights: readonly number[]): number {
   let product = 1;
   for (const w of weights) {
-    const clamped = Math.max(0, Math.min(0.99, w));
+    const clamped = Number.isFinite(w) ? Math.max(0, Math.min(0.99, w)) : 0;
     product *= 1 - clamped;
   }
   // Floating point can make 1 - product collapse to exactly 1 for very many
@@ -43,6 +43,7 @@ export function dedupeByRule(findings: readonly Finding[]): Finding[] {
   const best = new Map<string, Finding>();
   for (const finding of findings) {
     const existing = best.get(finding.ruleId);
+    if (!Number.isFinite(finding.weight)) continue;
     if (!existing || finding.weight > existing.weight) {
       best.set(finding.ruleId, finding);
     }
@@ -50,10 +51,21 @@ export function dedupeByRule(findings: readonly Finding[]): Finding[] {
   return [...best.values()];
 }
 
+/** Repeated boosts with the same ID contribute only their strongest valid term. */
+function uniqueBoosts(combos: readonly ComboBoost[]): ComboBoost[] {
+  const strongest = new Map<string, ComboBoost>();
+  for (const combo of combos) {
+    if (!Number.isFinite(combo.weight)) continue;
+    const existing = strongest.get(combo.id);
+    if (!existing || combo.weight > existing.weight) strongest.set(combo.id, combo);
+  }
+  return [...strongest.values()];
+}
+
 /** Cap the number of matches so one rule cannot dominate by repetition. */
 export function capMatches(matches: readonly Match[], limit = MAX_MATCHES_PER_FINDING): Match[] {
   if (matches.length <= limit) return [...matches];
-  return [...matches].slice(0, limit);
+  return matches.slice(0, limit);
 }
 
 export function verdictFor(score: number): Verdict {
@@ -82,21 +94,14 @@ export function computeCategoryScores(
   combos: readonly ComboBoost[],
 ): Record<Category, number> {
   const scores = {} as Record<Category, number>;
-  for (const category of CATEGORIES) scores[category] = 0;
-
-  for (const finding of findings) {
-    if (finding.mitigated) continue;
-    scores[finding.category] = noisyOr([scores[finding.category], finding.weight]) * 100;
-  }
-
-  for (const combo of combos) {
-    for (const category of combo.categories) {
-      scores[category] = noisyOr([scores[category], combo.weight]) * 100;
-    }
-  }
-
+  const active = dedupeByRule(findings.filter((finding) => !finding.mitigated));
+  const boosts = uniqueBoosts(combos);
   for (const category of CATEGORIES) {
-    scores[category] = Math.round(Math.min(100, Math.max(0, scores[category])));
+    const weights = active.filter((finding) => finding.category === category).map((finding) => finding.weight);
+    for (const combo of boosts) {
+      if (combo.categories.includes(category)) weights.push(combo.weight);
+    }
+    scores[category] = Math.round(noisyOr(weights) * 100);
   }
   return scores;
 }
@@ -108,7 +113,7 @@ export function computeCategoryScores(
 export function combosFor(findings: readonly Finding[]): ComboBoost[] {
   const present = new Set<Category>();
   for (const finding of findings) {
-    if (!finding.mitigated) present.add(finding.category);
+    if (!finding.mitigated && Number.isFinite(finding.weight) && finding.weight > 0) present.add(finding.category);
   }
   return evaluateCombinations(present);
 }
@@ -129,16 +134,17 @@ export function computeScore(input: {
   comboRisk: number;
   afterMitigation: number;
 } {
-  const active = input.findings.filter((f) => !f.mitigated);
+  const active = dedupeByRule(input.findings.filter((f) => !f.mitigated));
   const baseRisk = noisyOr(active.map((f) => f.weight));
 
   // Combination boosts are additional noisy-OR terms on top of the base risk.
-  let comboFactor = 1;
-  for (const combo of input.combos) comboFactor *= 1 - combo.weight;
-  const comboRisk = 1 - comboFactor;
+  const comboRisk = noisyOr(uniqueBoosts(input.combos).map((combo) => combo.weight));
 
   const combined = 1 - (1 - baseRisk) * (1 - comboRisk);
-  const afterMitigation = Math.max(0, combined * (1 - input.mitigationReduction));
+  const reduction = Number.isFinite(input.mitigationReduction)
+    ? Math.min(1, Math.max(0, input.mitigationReduction))
+    : 0;
+  const afterMitigation = combined * (1 - reduction);
 
   return {
     score: Math.round(afterMitigation * 100),

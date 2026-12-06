@@ -20,19 +20,23 @@ import {
 import type { Verdict } from '../engine/types';
 import { VERDICT_ORDER, VERDICT_STYLE, formatTimestamp } from '../theme';
 
+function historyWarning(loaded: ReturnType<typeof loadState>): string {
+  if (!loaded.ok) return loaded.reason;
+  if (loaded.recovered) return 'Some history could not be read. The original storage was preserved.';
+  return loaded.warning ?? '';
+}
+
 export function HistoryPage(): JSX.Element {
   const navigate = useNavigate();
-  const [state, setState] = useState<HistoryState>(() => {
-    const loaded = loadState();
-    return loaded.ok ? loaded.value : emptyState();
-  });
-  const [storageWarning, setStorageWarning] = useState<string>('');
+  const [initial] = useState(loadState);
+  const [state, setState] = useState<HistoryState>(() => initial.ok ? initial.value : emptyState());
+  const [storageWarning, setStorageWarning] = useState(() => historyWarning(initial));
 
   const reload = useCallback((): void => {
     const loaded = loadState();
     if (loaded.ok) {
       setState(loaded.value);
-      setStorageWarning('');
+      setStorageWarning(historyWarning(loaded));
     } else {
       setStorageWarning(loaded.reason);
     }
@@ -40,17 +44,33 @@ export function HistoryPage(): JSX.Element {
 
   const handleDelete = (id: string): void => {
     const loaded = loadState();
-    if (!loaded.ok) return;
+    if (!loaded.ok) {
+      setStorageWarning(loaded.reason);
+      return;
+    }
     const next = removeScan(loaded.value, id);
-    saveState(next);
+    const saved = saveState(next);
+    if (!saved.ok) {
+      setStorageWarning(saved.reason);
+      return;
+    }
+    setStorageWarning('');
     setState(next);
   };
 
   const handleClear = (): void => {
     const loaded = loadState();
-    if (!loaded.ok) return;
+    if (!loaded.ok) {
+      setStorageWarning(loaded.reason);
+      return;
+    }
     const next = clearScans(loaded.value);
-    saveState(next);
+    const saved = saveState(next);
+    if (!saved.ok) {
+      setStorageWarning(saved.reason);
+      return;
+    }
+    setStorageWarning('');
     setState(next);
   };
 
@@ -150,7 +170,7 @@ export function HistoryPage(): JSX.Element {
                 <div className="mt-3 flex flex-wrap gap-2">
                   <button
                     type="button"
-                    onClick={() => navigate('/', { state: { text: scan.inputText } })}
+                    onClick={() => navigate('/', { state: { scanId: scan.id } })}
                     className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800"
                   >
                     Reopen

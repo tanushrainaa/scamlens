@@ -257,3 +257,16 @@ describe('the results panel', () => {
     expect(screen.getByText(/Nothing has been analysed yet/i)).toBeInTheDocument();
   });
 });
+
+it('announces partial input and clears export controls as soon as input changes', async () => {
+  render(<App />);
+  const input = screen.getByLabelText('Message to analyse');
+  fireEvent.change(input, { target: { value: SCAM_TEXT } });
+  fireEvent.click(screen.getByRole('button', { name: 'Analyze' }));
+  expect(screen.getByRole('button', { name: 'Copy JSON' })).toBeInTheDocument();
+
+  fireEvent.change(input, { target: { value: 'x'.repeat(MAX_INPUT_LENGTH + 1) } });
+  expect(screen.queryByRole('button', { name: 'Copy JSON' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Save to history' })).not.toBeInTheDocument();
+  expect(screen.getByText(/only the first 10,000/i)).toHaveAttribute('role', 'status');
+});
