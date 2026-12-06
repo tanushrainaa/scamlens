@@ -109,7 +109,9 @@ Screenshots show the running app with synthetic or built-in examples only.
 | Local architecture and honest controls | PASS | No mandatory backend, external API, auto-navigation, uploads or placeholder scanning modes. |
 | Project documentation | PASS | README, privacy notes, catalog, reproducible smoke and report. |
 | Official India reporting references | BLOCKED | Proxy denied verification. Generic independent verification guidance operates locally. |
-| Hosted CSP, remote CI and browser breadth | UNVERIFIED | No deployment or branch push. Firefox, Safari, screen readers and full manual WCAG evaluation were not exercised. |
+| Hosted security headers | UNVERIFIED | The built theme hash and worker directive were checked locally. Response headers on a production host were not tested. |
+| Cross-browser behavior | UNVERIFIED | The scripted flows ran in Cloud Chromium. Firefox, Safari, screen readers and full manual WCAG evaluation were not exercised. |
+| GitHub-hosted checks | See run | The existing quality workflow runs on this branch. [Branch Actions runs](https://github.com/tanushrainaa/scamlens/actions?query=branch%3Aphase-2-3%2Fintelligence-and-redesign) |
 | Phase 4 and 5 inputs or models | NOT APPLICABLE | Intentionally deferred. |
 
 ## J. Project assessment
@@ -150,4 +152,4 @@ Evidence IDs, typed source ranges, optional URL structure, a serializable worker
 
 **Verification** — Cloud lockfile install, default and single-worker tests, internal and synthetic evaluations, typecheck, lint, production build, and scripted Chromium verification with six viewport widths and axe samples.
 
-Review the local branch against `d56da15`. A downloadable source ZIP contains the reviewed snapshot, and the screens above were generated from the Cloud app. Branch publication, merging, deployment and starting the next phase require separate approval.
+Review the [development branch](https://github.com/tanushrainaa/scamlens/tree/phase-2-3/intelligence-and-redesign) against `d56da15`. The branch preserves the implementation, catalog, report and screenshots in one reviewable history. The screenshots were generated from the Cloud app. The authorization for this preservation step covers only the development branch push. Merging, deployment and starting the next phase require separate approval.
