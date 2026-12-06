@@ -1,23 +1,18 @@
-/**
- * The History page.
- *
- * Lists everything saved on this device, newest first. Phase 3 adds search,
- * verdict filtering, statistics and import/export; this page covers the parts
- * the "Save to history" button already depends on: read, reopen, delete, clear.
- */
-
 import { useCallback, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   clearScans,
   emptyState,
+  exportHistoryJson,
+  importHistoryJson,
+  MAX_SCANS,
   isStorageAvailable,
   loadState,
   removeScan,
   saveState,
   type HistoryState,
 } from '../storage/historyStore';
-import type { Verdict } from '../engine/types';
+import { CATEGORIES, CATEGORY_LABEL, type Category, type Verdict } from '../engine/types';
 import { VERDICT_ORDER, VERDICT_STYLE, formatTimestamp } from '../theme';
 
 function historyWarning(loaded: ReturnType<typeof loadState>): string {
@@ -30,6 +25,13 @@ export function HistoryPage(): JSX.Element {
   const navigate = useNavigate();
   const [initial] = useState(loadState);
   const [state, setState] = useState<HistoryState>(() => initial.ok ? initial.value : emptyState());
+  const [search, setSearch] = useState('');
+  const [verdict, setVerdict] = useState('');
+  const [category, setCategory] = useState('');
+  const [after, setAfter] = useState('');
+  const [sort, setSort] = useState('risk');
+  const [clearConfirm, setClearConfirm] = useState(false);
+  const [status, setStatus] = useState('');
   const [storageWarning, setStorageWarning] = useState(() => historyWarning(initial));
 
   const reload = useCallback((): void => {
@@ -59,6 +61,7 @@ export function HistoryPage(): JSX.Element {
   };
 
   const handleClear = (): void => {
+    setClearConfirm(false);
     const loaded = loadState();
     if (!loaded.ok) {
       setStorageWarning(loaded.reason);
@@ -74,30 +77,97 @@ export function HistoryPage(): JSX.Element {
     setState(next);
   };
 
-  const ordered = [...state.scans].sort((a, b) => {
-    const order = VERDICT_ORDER.indexOf(a.verdict as Verdict);
-    const other = VERDICT_ORDER.indexOf(b.verdict as Verdict);
-    if (order !== other) return order - other;
-    return b.createdAt - a.createdAt;
+  const exportCases = () => {
+    const url = URL.createObjectURL(new Blob([exportHistoryJson(state)], { type: 'application/json' }));
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = 'scamlens-casebook.json';
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+    setStatus('Redacted Casebook exported.');
+  };
+
+  const importCases = async (file: File) => {
+    if (file.size > 10 * 1024 * 1024) {
+      setStorageWarning('Choose a JSON file under 10 MB.');
+      return;
+    }
+    try {
+      const incoming = importHistoryJson(await file.text());
+      const current = loadState();
+      if (!incoming.ok || !current.ok) {
+        setStorageWarning(!incoming.ok ? incoming.reason : !current.ok ? current.reason : '');
+        return;
+      }
+      const scans = new Map(current.value.scans.map((scan) => [scan.id, scan]));
+      for (const scan of incoming.value.scans) if (!scans.has(scan.id)) scans.set(scan.id, scan);
+      if (scans.size > MAX_SCANS) {
+        setStorageWarning('There is not enough Casebook capacity for this import.');
+        return;
+      }
+      const next = { ...current.value, scans: [...scans.values()] };
+      const saved = saveState(next);
+      if (!saved.ok) { setStorageWarning(saved.reason); return; }
+      setState(next);
+      setStorageWarning('');
+      setStatus('Import complete. Existing cases were preserved.');
+    } catch {
+      setStorageWarning('Could not read the selected file.');
+    }
+  };
+
+  const ordered = state.scans.filter((scan) =>
+    (!search || scan.inputText.toLowerCase().includes(search.trim().toLowerCase())) &&
+    (!verdict || scan.verdict === verdict) &&
+    (!category || scan.findings.some((finding) => finding.category === category as Category)) &&
+    (!after || scan.createdAt >= new Date(after + 'T00:00:00').getTime()),
+  ).sort((a, b) => {
+    if (sort === 'risk') {
+      const difference = VERDICT_ORDER.indexOf(a.verdict) - VERDICT_ORDER.indexOf(b.verdict);
+      if (difference) return difference;
+    }
+    return sort === 'oldest' ? a.createdAt - b.createdAt : b.createdAt - a.createdAt;
   });
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-6">
-      <header className="flex flex-wrap items-baseline gap-3">
-        <h1 className="text-xl font-semibold text-slate-900 dark:text-slate-100">History</h1>
-        <p className="text-sm text-slate-600 dark:text-slate-400">
-          {state.scans.length} saved on this device. Newest first within each risk band.
-        </p>
-        {state.scans.length > 0 ? (
-          <button
-            type="button"
-            onClick={handleClear}
-            className="ml-auto rounded-lg border border-red-300 px-3 py-1.5 text-sm font-semibold text-red-700 hover:bg-red-50 dark:border-red-800 dark:text-red-300 dark:hover:bg-red-950/50"
-          >
-            Clear all
-          </button>
-        ) : null}
+    <div className="workspace-page">
+      <header className="page-heading">
+        <h1>Casebook</h1>
+        <p>{state.scans.length} saved on this device. Search or reopen a redacted assessment.</p>
       </header>
+      <section className="workspace-panel" aria-label="Case controls">
+        <div className="control-row">
+          <label className="flex-1">Search cases<input className="field" type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search redacted text" /></label>
+          <label>Risk level<select className="field" value={verdict} onChange={(e) => setVerdict(e.target.value)}>
+            <option value="">All levels</option>{VERDICT_ORDER.map((item) => <option key={item} value={item}>{VERDICT_STYLE[item].label}</option>)}
+          </select></label>
+          <label>Category<select className="field" value={category} onChange={(e) => setCategory(e.target.value)}>
+            <option value="">All categories</option>{CATEGORIES.map((item) => <option key={item} value={item}>{CATEGORY_LABEL[item]}</option>)}
+          </select></label>
+          <label>From date<input type="date" className="field" value={after} onChange={(e) => setAfter(e.target.value)} /></label>
+          <label>Sort<select className="field" value={sort} onChange={(e) => setSort(e.target.value)}>
+            <option value="risk">Highest risk</option><option value="newest">Newest first</option><option value="oldest">Oldest first</option>
+          </select></label>
+        </div>
+        <div className="mt-4 flex flex-wrap gap-2">
+          <label className="secondary-button cursor-pointer">Import JSON<input className="sr-only"
+            type="file" accept=".json,application/json" onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = '';
+              if (file) void importCases(file);
+            }} /></label>
+          <button type="button" className="secondary-button" onClick={exportCases} disabled={state.scans.length === 0}>Export Casebook</button>
+          {state.scans.length > 0 && <button type="button" className="secondary-button ml-auto" onClick={() => setClearConfirm(true)}>Clear all</button>}
+        </div>
+        {clearConfirm && <div className="confirmation-panel" role="group" aria-label="Confirm clear all" onKeyDown={(e) => {
+          if (e.key === 'Escape') setClearConfirm(false);
+        }}>
+          <p>Delete all saved investigations from this device?</p>
+          <button type="button" className="secondary-button" autoFocus onClick={() => setClearConfirm(false)}>Keep cases</button>{' '}
+          <button type="button" className="secondary-button" onClick={handleClear}>Delete all cases</button>
+        </div>}
+        {status && <p className="mt-2" role="status">{status}</p>}
+      </section>
 
       {storageWarning ? (
         <p
@@ -125,27 +195,27 @@ export function HistoryPage(): JSX.Element {
           <span aria-hidden="true" className="text-4xl">
             🗂️
           </span>
-          <p className="mt-3 font-medium text-slate-800 dark:text-slate-100">No scans saved yet</p>
+          <p className="mt-3 font-medium text-slate-800 dark:text-slate-100">{state.scans.length ? 'No cases match these filters' : 'No scans saved yet'}</p>
           <p className="mt-1 max-w-md text-sm text-slate-500 dark:text-slate-400">
             Analyse a message and press <strong>Save to history</strong>. Everything stays on this device.
           </p>
           <button
             type="button"
             onClick={() => navigate('/')}
-            className="mt-4 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-500"
+            className="primary-button mt-4"
           >
             Go to Analyze
           </button>
         </div>
       ) : (
-        <ul className="mt-6 space-y-3">
+        <ul className="case-list">
           {ordered.map((scan) => {
             const style = VERDICT_STYLE[scan.verdict as Verdict];
             const preview = scan.inputText.replace(/\s+/g, ' ').slice(0, 140);
             return (
               <li
                 key={scan.id}
-                className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900"
+                className="case-row"
               >
                 <div className="flex flex-wrap items-center gap-2">
                   <span
@@ -158,7 +228,7 @@ export function HistoryPage(): JSX.Element {
                     <span className="text-xs font-normal text-slate-400">/100</span>
                   </span>
                   <span className="ml-auto text-xs text-slate-500 dark:text-slate-400">
-                    {formatTimestamp(scan.createdAt)}
+                    {formatTimestamp(scan.createdAt)} · Engine {scan.engineVersion}
                   </span>
                 </div>
 
@@ -170,10 +240,14 @@ export function HistoryPage(): JSX.Element {
                 <div className="mt-3 flex flex-wrap gap-2">
                   <button
                     type="button"
-                    onClick={() => navigate('/', { state: { scanId: scan.id } })}
+                    onClick={() => navigate('/investigation', { state: { scanId: scan.id } })}
                     className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800"
                   >
                     Reopen
+                  </button>
+                  <button type="button" className="secondary-button" onClick={() =>
+                    navigate('/investigation', { state: { scanId: scan.id, reanalyze: true } })}>
+                    Reanalyze
                   </button>
                   <button
                     type="button"

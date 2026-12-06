@@ -150,6 +150,9 @@ export interface UrlAnalysis {
   host: string;
   /** Registrable domain, e.g. "example.com". */
   registrableDomain: string;
+  protocol?: 'http:' | 'https:';
+  internationalized?: boolean;
+  shortened?: boolean;
   trusted: boolean;
   suspicious: boolean;
   score: number;

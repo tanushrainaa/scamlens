@@ -1,15 +1,6 @@
-/**
- * The numbered wrapper around each section of the results panel.
- *
- * Sections are numbered 1..10 in the order the spec requires, so the reader can
- * see at a glance that nothing is missing.
- */
-
 import type { ReactNode } from 'react';
 
 interface ResultSectionProps {
-  /** 1-based position in the results panel. */
-  index: number;
   /** Stable id, also used as the anchor target. */
   id: string;
   title: string;
@@ -18,7 +9,7 @@ interface ResultSectionProps {
   children: ReactNode;
 }
 
-export function ResultSection({ index, id, title, description, children }: ResultSectionProps): JSX.Element {
+export function ResultSection({ id, title, description, children }: ResultSectionProps): JSX.Element {
   const headingId = `${id}-heading`;
 
   return (
@@ -27,12 +18,6 @@ export function ResultSection({ index, id, title, description, children }: Resul
         id={headingId}
         className="flex items-center gap-3 text-base font-semibold text-slate-900 dark:text-slate-100"
       >
-        <span
-          aria-hidden="true"
-          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-sm font-bold text-white"
-        >
-          {index}
-        </span>
         {title}
       </h3>
       {description ? (

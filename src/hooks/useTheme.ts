@@ -1,60 +1,71 @@
-/**
- * Dark / light theme.
- *
- * The choice lives inside the `scamlens:v1` settings document so Phase 3's
- * settings screen can edit it, and the `dark` class is applied to <html> so
- * Tailwind's `dark:` variants work. The inline script in index.html applies the
- * class before React loads, which is what prevents the flash of light theme.
- */
+import { useEffect, useSyncExternalStore } from 'react';
 
-import { useCallback, useEffect, useState } from 'react';
-import { DEFAULT_SETTINGS, loadState, saveState, type ThemeMode } from '../storage/historyStore';
+export interface Preferences {
+  theme: 'light' | 'dark' | 'system';
+  motion: 'system' | 'reduced';
+  details: boolean;
+}
 
-function readStoredTheme(): ThemeMode {
+const KEY = 'scamlens:preferences';
+const DEFAULTS: Preferences = { theme: 'system', motion: 'system', details: false };
+const listeners = new Set<() => void>();
+let snapshot = readPreferences();
+
+function readPreferences(): Preferences {
   try {
-    const result = loadState();
-    if (result.ok) return result.value.settings.theme;
-  } catch {
-    // Storage unavailable: fall back to the default.
-  }
-  return DEFAULT_SETTINGS.theme;
-}
-
-function applyTheme(mode: ThemeMode): void {
-  const root = document.documentElement;
-  root.classList.toggle('dark', mode === 'dark');
-  root.style.colorScheme = mode;
-}
-
-/** Read the persisted theme once, before the first paint. */
-export function initialTheme(): ThemeMode {
-  return readStoredTheme();
-}
-
-export interface UseTheme {
-  theme: ThemeMode;
-  toggleTheme: () => void;
-  setTheme: (mode: ThemeMode) => void;
-}
-
-export function useTheme(): UseTheme {
-  const [theme, setThemeState] = useState<ThemeMode>(() => readStoredTheme());
-
-  useEffect(() => {
-    applyTheme(theme);
-  }, [theme]);
-
-  const setTheme = useCallback((mode: ThemeMode) => {
-    setThemeState(mode);
-    const result = loadState();
-    if (result.ok) {
-      saveState({ ...result.value, settings: { ...result.value.settings, theme: mode } });
+    const raw = window.localStorage.getItem(KEY);
+    if (!raw) {
+      const legacy = JSON.parse(window.localStorage.getItem('scamlens:v1') ?? '{}')?.settings?.theme;
+      return { ...DEFAULTS, theme: legacy === 'light' || legacy === 'dark' ? legacy : 'system' };
     }
-  }, []);
+    const value = JSON.parse(raw);
+    return {
+      theme: value.theme === 'dark' || value.theme === 'light' ? value.theme : 'system',
+      motion: value.motion === 'reduced' ? 'reduced' : 'system',
+      details: value.details === true,
+    };
+  } catch {
+    return DEFAULTS;
+  }
+}
 
-  const toggleTheme = useCallback(() => {
-    setTheme(theme === 'dark' ? 'light' : 'dark');
-  }, [theme, setTheme]);
+function notify() { listeners.forEach((listener) => listener()); }
 
-  return { theme, toggleTheme, setTheme };
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  const update = () => { snapshot = readPreferences(); notify(); };
+  window.addEventListener('storage', update);
+  return () => { listeners.delete(listener); window.removeEventListener('storage', update); };
+}
+
+export function updatePreferences(next: Partial<Preferences>): boolean {
+  snapshot = { ...snapshot, ...next };
+  notify();
+  try {
+    window.localStorage.setItem(KEY, JSON.stringify(snapshot));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function usePreferences() {
+  return useSyncExternalStore(subscribe, () => snapshot);
+}
+
+export function useTheme() {
+  const preferences = usePreferences();
+  const query = window.matchMedia('(prefers-color-scheme: dark)');
+  const systemDark = useSyncExternalStore(
+    (handler) => { query.addEventListener('change', handler); return () => query.removeEventListener('change', handler); },
+    () => query.matches,
+  );
+  const theme = preferences.theme === 'system' ? systemDark ? 'dark' : 'light' : preferences.theme;
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.toggle('dark', theme === 'dark');
+    root.style.colorScheme = theme;
+    root.dataset.motion = preferences.motion;
+  }, [theme, preferences.motion]);
+  return { theme, toggleTheme: () => updatePreferences({ theme: theme === 'dark' ? 'light' : 'dark' }) };
 }

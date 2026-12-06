@@ -15,11 +15,8 @@ export default defineConfig({
   build: {
     rollupOptions: {
       output: {
-        // Recharts and React are large enough on their own to trip the 500 kB
-        // chunk warning; splitting them keeps every chunk under the limit.
         manualChunks: {
           react: ['react', 'react-dom', 'react-router-dom'],
-          charts: ['recharts'],
         },
       },
     },

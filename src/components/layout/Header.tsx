@@ -1,57 +1,51 @@
-/**
- * App header: brand, primary tab navigation and the theme toggle.
- */
-
-import { NavLink } from 'react-router-dom';
+import { useState } from 'react';
+import { NavLink, useLocation } from 'react-router-dom';
 import { useTheme } from '../../hooks/useTheme';
 
-const TABS = [
-  { to: '/', label: 'Analyze', end: true },
-  { to: '/history', label: 'History', end: false },
-  { to: '/about', label: 'About', end: false },
-] as const;
-
-function tabClass(active: boolean): string {
-  return [
-    'rounded-lg px-3 py-2 text-sm font-medium transition-colors',
-    active
-      ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300'
-      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white',
-  ].join(' ');
-}
+const destinations = [
+  { to: '/overview', label: 'Overview', icon: '◫' },
+  { to: '/', label: 'Scanner', icon: '⊙' },
+  { to: '/investigation', label: 'Investigation', icon: '◈' },
+  { to: '/history', label: 'Casebook', icon: '▤' },
+  { to: '/analytics', label: 'Analytics', icon: '◩' },
+  { to: '/about', label: 'Learn & Safety', icon: '◇' },
+  { to: '/settings', label: 'Settings', icon: '⚙︎' },
+];
 
 export function Header(): JSX.Element {
   const { theme, toggleTheme } = useTheme();
-
+  const location = useLocation();
+  const [expandedAt, setExpandedAt] = useState<string | null>(null);
+  const expanded = expandedAt === location.key;
+  const title = destinations.find(({ to }) => to === location.pathname)?.label ?? 'Workspace';
   return (
-    <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/90 backdrop-blur dark:border-slate-800 dark:bg-slate-900/90">
-      <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-3 px-4 py-3">
-        <div className="flex items-center gap-2">
-          <span aria-hidden="true" className="text-xl">
-            🔎
-          </span>
-          <span className="text-lg font-semibold tracking-tight">ScamLens</span>
-        </div>
-
-        <nav aria-label="Main navigation" className="ml-auto flex items-center gap-1">
-          {TABS.map((tab) => (
-            <NavLink key={tab.to} to={tab.to} end={tab.end} className={({ isActive }) => tabClass(isActive)}>
-              {tab.label}
+    <>
+      <aside className="app-sidebar">
+        <NavLink className="wordmark" to="/overview" onClick={() => setExpandedAt(null)}>
+          <span className="brand-mark" aria-hidden="true"><span /></span>
+          <span>ScamLens<small>Clarity before trust.</small></span>
+        </NavLink>
+        <button type="button" className="mobile-menu secondary-button" aria-expanded={expanded} aria-controls="workspace-nav"
+          onClick={() => setExpandedAt(expanded ? null : location.key)}>Menu</button>
+        <nav className={`workspace-nav ${expanded ? 'is-open' : ''}`} id="workspace-nav" aria-label="Main navigation">
+          {destinations.map(({ to, label, icon }) => (
+            <NavLink key={to} to={to} end onClick={() => setExpandedAt(null)}>
+              <span aria-hidden="true" className="nav-icon">{icon}</span>{label}
             </NavLink>
           ))}
-
-          <button
-            type="button"
-            onClick={toggleTheme}
-            aria-pressed={theme === 'dark'}
-            aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-            title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-            className="ml-1 rounded-lg p-2 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
-          >
-            <span aria-hidden="true">{theme === 'dark' ? '☀️' : '🌙'}</span>
-          </button>
         </nav>
-      </div>
-    </header>
+        <div className="sidebar-footer"><span className="local-dot" aria-hidden="true" /> On-device analysis</div>
+      </aside>
+      <header className="app-topbar">
+        <span className="workspace-location">Workspace <span aria-hidden="true">/</span> <strong>{title}</strong></span>
+        <div className="topbar-utilities">
+          <span className="local-status"><span className="local-dot" aria-hidden="true" /> Local processing</span>
+          <button className="theme-button" type="button" onClick={toggleTheme}
+            aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}>
+            <span aria-hidden="true">{theme === 'dark' ? '☀︎' : '☾'}</span>
+          </button>
+        </div>
+      </header>
+    </>
   );
 }

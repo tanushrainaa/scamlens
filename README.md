@@ -25,6 +25,15 @@ The development server listens at `127.0.0.1:5173` on the Cloud machine. Open it
 | `npm run preview` | Serve a local build for verification |
 | `npm run format` | Format the selected source and test files |
 
+## Workspace
+
+- **Scanner** accepts pasted messages and single URLs, with examples and a keyboard shortcut. Analysis runs in a dedicated worker when supported.
+- **Investigation** shows a risk index, filterable evidence, source excerpts, URL structure, uncertainty and next steps.
+- **Casebook** stores explicitly saved redacted assessments, with date, category and risk filters, reanalysis and local JSON import/export.
+- **Overview**, **Analytics**, **Learn & Safety**, and **Settings** provide local summaries, defensive guidance, and theme, motion, and detail preferences.
+
+See the [engineering report](docs/PHASE-2-3-REPORT.md), [rule catalog](docs/RULE-CATALOG.md), and [Phase 1 baseline](docs/PHASE-1-REPORT.md).
+
 ## Architecture and scoring
 
 - `src/engine/` is a framework-independent pipeline. It caps input at 10,000 UTF-16 code units, folds targeted Unicode and obfuscation forms, tracks original evidence offsets, runs heuristic rules, and parses HTTP(S) addresses locally.
@@ -40,7 +49,7 @@ ScamLens treats submitted URLs as text. It does not open them or send them to a 
 
 ## Verification and limitations
 
-Use the quality commands above before proposing a change. The [Phase 1 engineering report](docs/PHASE-1-REPORT.md) records results, methodology and remaining limitations. The 95-message in-repository dataset is a regression check. Real-world accuracy, language coverage beyond the current rules, and classification on independent corpora remain open evaluation questions.
+Use the quality commands above before proposing a change. For browser verification on a Cloud machine with Playwright and Chromium available, start the app and run `node scripts/smoke-browser.cjs`. Set `SCAMLENS_SMOKE_ORIGIN` to a different local listener if needed. Set `SCAMLENS_AXE` to a local axe-core script to include automated accessibility checks. The [Phase 1 engineering report](docs/PHASE-1-REPORT.md) records results, methodology and remaining limitations. The 95-message in-repository dataset is a regression check. Real-world accuracy, language coverage beyond the current rules, and classification on independent corpora remain open evaluation questions.
 
 The static build includes `_headers` for hosts that support that file. Hosting must enforce equivalent response headers where the file is unsupported. The configuration permits inline styles used by the existing chart components. Updating the inline theme initialization in `index.html` also requires updating its CSP hash. Development and Vite preview do not apply the hosting header file.
 
@@ -50,8 +59,8 @@ The static build includes `_headers` for hosts that support that file. Hosting m
 | --- | --- |
 | 0 | Recovery and Cloud setup |
 | 1 | Correctness, privacy, security and reliability |
-| 2 | Improve detection and evaluate it on an independent corpus |
-| 3 | UI and accessibility redesign |
+| 2 | Structured evidence, selected Hindi detection, local worker, and synthetic evaluation |
+| 3 | Workspace, private Casebook, local analytics and accessibility checks |
 | 4 | Additional scanner inputs |
 | 5 | Evaluate on-device ML |
 | 6 | Evaluate extension and offline support |

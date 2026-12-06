@@ -36,7 +36,7 @@ import {
   verdictFor,
 } from './scoring';
 
-export const ENGINE_VERSION = '1.1.0';
+export const ENGINE_VERSION = '2.0.0';
 
 /** Below this, there is not enough text to say anything meaningful. */
 const MIN_INPUT_LENGTH = 4;

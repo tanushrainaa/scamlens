@@ -48,10 +48,10 @@ beforeEach(() => {
 describe('page shell', () => {
   it('renders the brand, the three tabs and the persistent disclaimer', () => {
     render(<App />);
-    expect(screen.getByText('ScamLens')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Analyze' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'History' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'About' })).toBeInTheDocument();
+    expect(screen.getByText('ScamLens', { exact: false, selector: '.wordmark > span:last-child' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Scanner' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Casebook' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Learn & Safety' })).toBeInTheDocument();
     expect(screen.getByText(/ScamLens is a risk-assessment tool, not a guarantee/i)).toBeInTheDocument();
   });
 
@@ -77,13 +77,13 @@ describe('page shell', () => {
     const user = userEvent.setup();
     render(<App />);
 
-    await user.click(screen.getByRole('link', { name: 'About' }));
+    await user.click(screen.getByRole('link', { name: 'Learn & Safety' }));
     expect(screen.getByRole('heading', { level: 1, name: 'About ScamLens' })).toBeInTheDocument();
 
-    await user.click(screen.getByRole('link', { name: 'History' }));
-    expect(screen.getByRole('heading', { level: 1, name: 'History' })).toBeInTheDocument();
+    await user.click(screen.getByRole('link', { name: 'Casebook' }));
+    expect(screen.getByRole('heading', { level: 1, name: 'Casebook' })).toBeInTheDocument();
 
-    await user.click(screen.getByRole('link', { name: 'Analyze' }));
+    await user.click(screen.getByRole('link', { name: 'Scanner' }));
     expect(screen.getByRole('heading', { level: 2, name: /Paste a message/i })).toBeInTheDocument();
   });
 });
@@ -216,6 +216,7 @@ describe('the results panel', () => {
 
     const section = resultsSection('Show the math');
     expect(within(section).getAllByText(/Final score/i).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByText('Technical details and scoring'));
     expect(within(section).getByText(/noisy-OR/i)).toBeInTheDocument();
     expect(section.textContent).toContain('/ 100');
   });
@@ -248,7 +249,8 @@ describe('the results panel', () => {
     await user.click(screen.getByRole('button', { name: 'Analyze' }));
 
     const section = resultsSection('Risk score');
-    expect(within(section).getByText('Low risk')).toBeInTheDocument();
+    expect(within(section).getByText('Insufficient information')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Technical details and scoring'));
     expect(resultsSection('Show the math').textContent ?? '').toMatch(/character\(s\) of input/i);
   });
 

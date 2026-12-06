@@ -144,7 +144,8 @@ export function applyMitigations(input: MitigationInput): MitigationResult {
   // --- 2. No money, no action, no link ---------------------------------
   const clean = stripNegations(normalized);
   const asksForMoney = MONEY_RE.test(clean);
-  const asksForAction = ASK_RE.test(clean);
+  const asksForAction = ASK_RE.test(clean) || adjusted.some((finding) =>
+    finding.ruleId === 'hindi_code_request' && !finding.mitigated);
 
   if (urls.length === 0 && !asksForMoney && !asksForAction) {
     reduction += 0.1;
@@ -159,7 +160,7 @@ export function applyMitigations(input: MitigationInput): MitigationResult {
 
   // --- 3. Informational transaction alert ------------------------------
   const isTransactionAlert =
-    urls.length === 0 && MASKED_ACCOUNT_RE.test(clean) && AMOUNT_RE.test(clean) && !ASK_RE.test(clean);
+    urls.length === 0 && MASKED_ACCOUNT_RE.test(clean) && AMOUNT_RE.test(clean) && !asksForAction;
 
   if (isTransactionAlert) {
     reduction += 0.15;

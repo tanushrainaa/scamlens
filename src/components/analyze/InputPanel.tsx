@@ -15,6 +15,9 @@ interface InputPanelProps {
   onTrySample: (text: string) => void;
   /** True when an analysis is currently displayed. */
   hasResult: boolean;
+  mode: 'message' | 'url';
+  processing: boolean;
+  onCancel: () => void;
 }
 
 export function InputPanel({
@@ -23,7 +26,7 @@ export function InputPanel({
   onAnalyze,
   onClear,
   onTrySample,
-  hasResult,
+  hasResult, mode, processing, onCancel,
 }: InputPanelProps): JSX.Element {
   const [samplesOpen, setSamplesOpen] = useState<boolean>(false);
 
@@ -33,13 +36,13 @@ export function InputPanel({
   return (
     <section
       aria-labelledby="input-heading"
-      className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-6"
+      className="scanner-form"
     >
       <h2 id="input-heading" className="text-lg font-semibold text-slate-900 dark:text-slate-100">
-        Paste a message, email, SMS or URL
+        {mode === 'url' ? 'Paste a URL' : 'Paste a message'}
       </h2>
       <p className="mt-1 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
-        Paste the text you are worried about. It is analysed on this device only — nothing is uploaded.
+        {mode === 'url' ? 'Inspect one address without opening it.' : 'Paste an SMS, email excerpt, or chat message.'}
       </p>
 
       <label htmlFor="scamlens-input" className="sr-only">
@@ -49,10 +52,12 @@ export function InputPanel({
         id="scamlens-input"
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        rows={9}
+        rows={7}
+        spellCheck={false}
+        autoComplete="off"
         aria-describedby="analysis-length"
-        placeholder="Example: Your account will be blocked. Share your OTP to verify."
-        className="scamlens-scroll mt-4 w-full resize-y rounded-xl border border-slate-300 bg-white p-3 font-mono text-sm leading-relaxed text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
+        placeholder={mode === 'url' ? 'https://example.org/status' : 'Paste the text you want to investigate…'}
+        className="scamlens-scroll scanner-text"
       />
 
       <div id="analysis-length" className="mt-2 flex items-center justify-between text-xs">
@@ -66,11 +71,12 @@ export function InputPanel({
         <button
           type="button"
           onClick={onAnalyze}
-          disabled={value.trim().length === 0}
-          className="rounded-lg bg-indigo-600 px-5 py-2 text-sm font-semibold text-white hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-40"
+          disabled={value.trim().length === 0 || processing}
+          className="primary-button"
         >
           Analyze
         </button>
+        {processing && <button className="secondary-button" type="button" onClick={onCancel}>Cancel</button>}
         <button
           type="button"
           onClick={onClear}
@@ -90,6 +96,7 @@ export function InputPanel({
         </button>
       </div>
 
+      <p className="scanner-shortcut"><kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>Enter</kbd> to analyze</p>
       {samplesOpen ? (
         <div
           id="scamlens-samples"

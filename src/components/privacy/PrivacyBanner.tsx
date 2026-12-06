@@ -33,20 +33,19 @@ export function PrivacyBanner(): JSX.Element | null {
   if (!visible) return null;
 
   return (
-    <div role="status" className="mx-auto max-w-6xl px-4 pt-4">
-      <div className="flex flex-wrap items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm dark:border-emerald-900 dark:bg-emerald-950/60">
-        <span aria-hidden="true" className="text-lg">
-          🔒
+    <div role="status" className="workspace-banner">
+      <div className="privacy-note">
+        <span aria-hidden="true" className="privacy-mark">
+          ◈
         </span>
-        <p className="flex-1 text-emerald-900 dark:text-emerald-100">
+        <p className="flex-1">
           <strong className="font-semibold">Your message never leaves this device.</strong> ScamLens runs
-          entirely in your browser. Nothing is sent to a server, no analytics, no trackers, and no network
-          request is made while analysing.
+          entirely in your browser. Analyse text or a link to see its evidence. Verify independently, even when few indicators appear.
         </p>
         <button
           type="button"
           onClick={() => setVisible(false)}
-          className="rounded-lg border border-emerald-300 px-3 py-1 font-medium text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:text-emerald-200 dark:hover:bg-emerald-900"
+          className="secondary-button"
         >
           Got it
         </button>

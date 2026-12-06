@@ -51,8 +51,8 @@ export function UrlTable({ urls }: UrlTableProps): JSX.Element | null {
           </tr>
         </thead>
         <tbody>
-          {urls.map((url) => (
-            <tr key={url.normalized} className="border-b border-slate-100 align-top dark:border-slate-800">
+          {urls.map((url, index) => (
+            <tr key={`${url.normalized}-${index}`} className="border-b border-slate-100 align-top dark:border-slate-800">
               <td className="py-2 pr-3">
                 <span
                   className="font-mono text-xs text-indigo-700 dark:text-indigo-300"
@@ -61,7 +61,13 @@ export function UrlTable({ urls }: UrlTableProps): JSX.Element | null {
                   {url.normalized.length > 60 ? `${url.normalized.slice(0, 57)}…` : url.normalized}
                 </span>
               </td>
-              <td className="py-2 pr-3 font-mono text-xs text-slate-600 dark:text-slate-400">{url.host}</td>
+              <td className="py-2 pr-3 font-mono text-xs text-slate-600 dark:text-slate-400">
+                {url.host.endsWith(`.${url.registrableDomain}`) ? url.host.slice(0, -url.registrableDomain.length) : ''}
+                <strong>{url.registrableDomain || url.host || 'Unknown'}</strong>
+                {url.protocol && <span className="evidence-label">{url.protocol.replace(':', '').toUpperCase()}</span>}
+                {url.internationalized && <span className="evidence-label">Internationalized hostname</span>}
+                {url.shortened && <span className="evidence-label">Final destination unknown</span>}
+              </td>
               <td className="py-2 pr-3 tabular-nums text-slate-700 dark:text-slate-300">
                 {Math.round(url.score * 100)}/100
               </td>

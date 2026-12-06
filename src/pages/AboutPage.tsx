@@ -7,8 +7,8 @@
 
 export function AboutPage(): JSX.Element {
   return (
-    <div className="mx-auto max-w-3xl px-4 py-6">
-      <h1 className="text-2xl font-semibold text-slate-900 dark:text-slate-100">About ScamLens</h1>
+    <div className="workspace-page learn-page">
+      <header className="page-heading"><h1>About ScamLens</h1><p>Understand the assessment and verify suspicious requests independently.</p></header>
 
       <section className="mt-6 space-y-3">
         <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">What it is</h2>
@@ -23,7 +23,7 @@ export function AboutPage(): JSX.Element {
         </p>
       </section>
 
-      <section className="mt-8 space-y-3">
+      <section className="workspace-panel mt-5 space-y-3">
         <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">How the score works</h2>
         <p className="leading-relaxed text-slate-700 dark:text-slate-200">
           The engine holds a set of weighted rules across nine categories. Each signal contributes a weight
@@ -41,7 +41,7 @@ export function AboutPage(): JSX.Element {
         </p>
       </section>
 
-      <section className="mt-8 space-y-3">
+      <section className="workspace-panel mt-5 space-y-3">
         <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">What it cannot do</h2>
         <ul className="list-inside list-disc space-y-1.5 text-sm leading-relaxed text-slate-700 dark:text-slate-200">
           <li>
@@ -56,18 +56,26 @@ export function AboutPage(): JSX.Element {
             It has no access to your accounts, so it cannot tell you whether a transaction really happened.
           </li>
           <li>
-            Its rule set is tuned for English and Romanized Hindi messages. Other languages and regions are
-            not covered by the current rules.
+            The English-led rules cover some Romanized Hindi expressions and selected Hindi credential requests. Coverage varies by phrasing.
           </li>
         </ul>
       </section>
 
-      <section className="mt-8 space-y-3">
+      <section className="workspace-panel mt-5 space-y-3">
         <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Privacy</h2>
         <p className="leading-relaxed text-slate-700 dark:text-slate-200">
           ScamLens is a static web app. There is no backend and no analytics. Your text is processed by
           JavaScript in your own browser and never sent anywhere. History is saved only when you choose to save a report. Saved and exported reports use pattern-based masking. Review an export before sharing it. Clearing site data removes local history.
         </p>
+      </section>
+      <section className="workspace-panel space-y-3">
+        <h2>Verify a request independently</h2>
+        <ul className="list-inside list-disc space-y-2 text-sm">
+          <li>Use a number printed on your card or an app you already use. Leave contact details in the message untouched.</li>
+          <li>If you opened a link, close it. If a file downloaded, leave it unopened.</li>
+          <li>If you shared a password, open the affected service separately, change the password and review recent sign-ins.</li>
+          <li>If you paid, contact your bank or payment provider promptly through its official app. Keep transaction references and report through an official channel for your location.</li>
+        </ul>
       </section>
     </div>
   );

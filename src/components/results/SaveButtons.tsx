@@ -72,10 +72,14 @@ export function SaveButtons({ result, onSaved }: SaveButtonsProps): JSX.Element 
     const node = document.createElement('article');
     node.textContent = [
       'ScamLens · Redacted analysis',
+      `Assessment: ${new Date(report.createdAt).toLocaleString()} · Engine ${report.engineVersion}`,
       `Heuristic risk index: ${report.score}/100 (${report.verdict})`,
       ...(report.inputTruncated ? ['Partial input: only the retained prefix was analysed.'] : []),
       report.inputText,
       ...report.findings.map((finding) => finding.label + ': ' + finding.explanation),
+      'Recommended actions',
+      ...report.actions,
+      'This report uses a heuristic index. Sender identity and destination reputation are unverified. Review for private details before sharing.',
     ].join('\n\n');
     Object.assign(node.style, {
       width: '720px',

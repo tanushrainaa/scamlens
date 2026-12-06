@@ -7,6 +7,7 @@
 
 export function prefersReducedMotion(): boolean {
   return (
+    document.documentElement.dataset.motion === 'reduced' ||
     typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
   );
 }

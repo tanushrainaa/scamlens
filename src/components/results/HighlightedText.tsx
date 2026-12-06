@@ -51,7 +51,7 @@ export function HighlightedText({ text, highlights }: HighlightedTextProps): JSX
                 onFocus={() => scrollToLegend(category)}
                 onClick={() => scrollToLegend(category)}
                 className="cursor-pointer rounded px-0.5 font-semibold outline-none ring-1 ring-inset focus-visible:ring-2 focus-visible:ring-indigo-500"
-                style={{ backgroundColor: highlightFill(category) }}
+                style={{ backgroundColor: highlightFill(category), color: 'var(--ink)' }}
               >
                 {segment.text}
               </mark>

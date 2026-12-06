@@ -15,8 +15,9 @@
       // theme on load. Reads only the app's own settings key.
       (function () {
         try {
+          var preference = window.localStorage.getItem('scamlens:preferences');
           var raw = window.localStorage.getItem('scamlens:v1');
-          var theme = raw ? (JSON.parse(raw).settings || {}).theme : null;
+          var theme = preference ? JSON.parse(preference).theme : raw ? (JSON.parse(raw).settings || {}).theme : null;
           if (theme !== 'dark' && theme !== 'light') theme = null;
           if (!theme) {
             theme = window.matchMedia('(prefers-color-scheme: dark)').matches

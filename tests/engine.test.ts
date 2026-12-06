@@ -27,6 +27,7 @@ function hasRule(text: string, id: string): boolean {
 
 /** Rule id -> texts that must trigger it. */
 const POSITIVE: Record<string, string[]> = {
+  hindi_code_request: ['अपना सत्यापन कोड भेजें'],
   otp_request: ['Share your OTP now', 'Please confirm the one time password'],
   pin_request: ['Share your PIN', 'What is your ATM pin code?'],
   password_request: ['Enter your password to continue'],
@@ -103,6 +104,7 @@ const POSITIVE: Record<string, string[]> = {
 
 /** Rule id -> texts that must NOT trigger it. */
 const NEGATIVE: Record<string, string[]> = {
+  hindi_code_request: ['अपना सत्यापन कोड किसी को न दें।'],
   otp_request: ['Your card will arrive within five working days.'],
   pin_request: ['Your debit card has been blocked after 3 failed PIN attempts.'],
   password_request: ['Please update your profile in the official app.'],

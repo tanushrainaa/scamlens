@@ -17,7 +17,8 @@ const finding = z.object({
 });
 const url = z.object({
   raw: text, normalized: text, host: text, registrableDomain: text,
-  trusted: z.boolean(), suspicious: z.boolean(), score: unit, verdict: text,
+  protocol: z.enum(['http:', 'https:']).optional(), internationalized: z.boolean().optional(),
+  shortened: z.boolean().optional(), trusted: z.boolean(), suspicious: z.boolean(), score: unit, verdict: text,
   lookalikeOf: z.array(text).max(100).optional(),
   checks: z.array(z.object({ id: text, label: text, detail: text, severity: z.enum(['info', 'low', 'medium', 'high']) })).max(100),
 });

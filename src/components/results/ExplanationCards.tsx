@@ -35,10 +35,11 @@ export function ExplanationCards({ findings }: ExplanationCardsProps): JSX.Eleme
             <span
               className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium"
               style={{
-                color: CATEGORY_COLOR[finding.category],
+                color: 'var(--ink)',
                 backgroundColor: `${CATEGORY_COLOR[finding.category]}1a`,
               }}
             >
+              <span aria-hidden="true" className="h-2 w-2 rounded-full" style={{ background: CATEGORY_COLOR[finding.category] }} />
               {CATEGORY_LABEL[finding.category]}
             </span>
             <span className="text-base font-semibold text-slate-900 dark:text-slate-100">

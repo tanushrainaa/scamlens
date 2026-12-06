@@ -1,44 +1,42 @@
-/**
- * Application shell: header, privacy banner, routed pages and the persistent
- * disclaimer.
- *
- * HashRouter is used deliberately — the app is static, so deep links must work
- * without any server-side rewrite rules (GitHub Pages, Netlify and Vercel all
- * serve it as plain files).
- */
-
+import { lazy, Suspense, useState } from 'react';
 import { HashRouter, Route, Routes } from 'react-router-dom';
 import { Header } from './components/layout/Header';
 import { PrivacyBanner } from './components/privacy/PrivacyBanner';
 import { Disclaimer } from './components/privacy/Disclaimer';
+import type { AnalysisResult } from './engine/types';
 import { AnalyzePage } from './pages/AnalyzePage';
 import { HistoryPage } from './pages/HistoryPage';
 import { AboutPage } from './pages/AboutPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 
+const WorkspacePage = lazy(() => import('./pages/WorkspacePage'));
+
 export function App(): JSX.Element {
+  const [result, setResult] = useState<AnalysisResult | null>(null);
   return (
     <HashRouter>
-      <div className="flex min-h-screen flex-col">
-        <a
-          href="#main"
-          className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-indigo-600 focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white"
-        >
-          Skip to main content
-        </a>
+      <div className="app-shell">
+        <a href="#main" className="skip-link" onClick={(event) => {
+          event.preventDefault();
+          document.getElementById('main')?.focus();
+        }}>Skip to main content</a>
         <Header />
-        <PrivacyBanner />
-
-        <main id="main" className="flex-1 focus-visible:outline-none">
-          <Routes>
-            <Route path="/" element={<AnalyzePage />} />
-            <Route path="/history" element={<HistoryPage />} />
-            <Route path="/about" element={<AboutPage />} />
-            <Route path="*" element={<NotFoundPage />} />
-          </Routes>
+        <main id="main" tabIndex={-1} className="app-main">
+          <PrivacyBanner />
+          <Suspense fallback={<p role="status" className="workspace-page">Loading workspace…</p>}>
+            <Routes>
+              <Route path="/" element={<AnalyzePage result={result} setResult={setResult} />} />
+              <Route path="/investigation" element={<AnalyzePage result={result} setResult={setResult} />} />
+              <Route path="/history" element={<HistoryPage />} />
+              <Route path="/about" element={<AboutPage />} />
+              <Route path="/overview" element={<WorkspacePage page="overview" />} />
+              <Route path="/analytics" element={<WorkspacePage page="analytics" />} />
+              <Route path="/settings" element={<WorkspacePage page="settings" />} />
+              <Route path="*" element={<NotFoundPage />} />
+            </Routes>
+          </Suspense>
+          <Disclaimer />
         </main>
-
-        <Disclaimer />
       </div>
     </HashRouter>
   );

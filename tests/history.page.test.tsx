@@ -30,7 +30,7 @@ describe('history page', () => {
     const user = userEvent.setup();
     render(<App />);
 
-    await user.click(screen.getByRole('link', { name: 'History' }));
+    await user.click(screen.getByRole('link', { name: 'Casebook' }));
     expect(screen.getByText(/No scans saved yet/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Go to Analyze/i })).toBeInTheDocument();
   });
@@ -40,7 +40,7 @@ describe('history page', () => {
     render(<App />);
 
     await analyseAndSave(SCAM_TEXT);
-    await user.click(screen.getByRole('link', { name: 'History' }));
+    await user.click(screen.getByRole('link', { name: 'Casebook' }));
 
     const stored = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? '{}');
     expect(stored.scans).toHaveLength(1);
@@ -53,9 +53,9 @@ describe('history page', () => {
 
     await analyseAndSave(SCAM_TEXT);
     await analyseAndSave(SECOND_TEXT);
-    await user.click(screen.getByRole('link', { name: 'History' }));
+    await user.click(screen.getByRole('link', { name: 'Casebook' }));
 
-    const page = screen.getByRole('heading', { level: 1, name: 'History' }).closest('div')!;
+    const page = screen.getByRole('heading', { level: 1, name: 'Casebook' }).closest('div')!;
     expect(within(page).getByText(/saved on this device/i)).toBeInTheDocument();
     expect(within(page).getAllByRole('button', { name: 'Reopen' })).toHaveLength(2);
     expect(page.textContent).toContain('paypal.com.secure-login.xyz');
@@ -69,7 +69,7 @@ describe('history page', () => {
     const stored = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? '{}');
     stored.scans[0].engineVersion = '0.9.5';
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(stored));
-    await user.click(screen.getByRole('link', { name: 'History' }));
+    await user.click(screen.getByRole('link', { name: 'Casebook' }));
     await user.click(screen.getByRole('button', { name: 'Reopen' }));
 
     const input = screen.getByLabelText('Message to analyse') as HTMLTextAreaElement;
@@ -84,7 +84,7 @@ describe('history page', () => {
     render(<App />);
 
     await analyseAndSave(SCAM_TEXT);
-    await user.click(screen.getByRole('link', { name: 'History' }));
+    await user.click(screen.getByRole('link', { name: 'Casebook' }));
     await user.click(screen.getByRole('button', { name: 'Delete' }));
 
     expect(screen.getByText(/No scans saved yet/i)).toBeInTheDocument();
@@ -97,9 +97,10 @@ describe('history page', () => {
 
     await analyseAndSave(SCAM_TEXT);
     await analyseAndSave(SECOND_TEXT);
-    await user.click(screen.getByRole('link', { name: 'History' }));
+    await user.click(screen.getByRole('link', { name: 'Casebook' }));
 
     await user.click(screen.getByRole('button', { name: /Clear all/i }));
+    await user.click(screen.getByRole('button', { name: 'Delete all cases' }));
     expect(screen.getByText(/No scans saved yet/i)).toBeInTheDocument();
     expect(JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? '{}').scans).toHaveLength(0);
   });
@@ -129,7 +130,7 @@ describe('history page', () => {
 
     try {
       render(<App />);
-      await user.click(screen.getByRole('link', { name: 'History' }));
+      await user.click(screen.getByRole('link', { name: 'Casebook' }));
       expect(screen.getByText(/storage disabled/i)).toBeInTheDocument();
     } finally {
       if (original) Object.defineProperty(window, 'localStorage', original);
@@ -142,7 +143,7 @@ describe('history page', () => {
     render(<App />);
 
     await analyseAndSave('x'.repeat(MAX_INPUT_LENGTH + 400));
-    await user.click(screen.getByRole('link', { name: 'History' }));
+    await user.click(screen.getByRole('link', { name: 'Casebook' }));
 
     const stored = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? '{}');
     expect(stored.scans[0]?.inputText.length).toBe(MAX_INPUT_LENGTH);
@@ -153,7 +154,7 @@ it('reports a failed deletion and keeps the saved row visible', async () => {
   const user = userEvent.setup();
   render(<App />);
   await analyseAndSave(SCAM_TEXT);
-  await user.click(screen.getByRole('link', { name: 'History' }));
+  await user.click(screen.getByRole('link', { name: 'Casebook' }));
   const stored = window.localStorage.getItem(STORAGE_KEY);
   const setItem = Storage.prototype.setItem;
   const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
